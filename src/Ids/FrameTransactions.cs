@@ -59,18 +59,23 @@ namespace Ivad.Ids {
    int end=next.LastIndexOf("],\"assets\":",StringComparison.Ordinal);if(end<0)throw new InvalidDataException("清单结构不支持局部提交");
    next=next.Insert(end,appended.Count==0?"":","+String.Join(",",appended.Select(Codec.Json)));
    string seq="\"sequence\":"+Data.sequence+",";int at=next.IndexOf(seq,StringComparison.Ordinal);if(at<0)throw new IOException("序列已变化");next=next.Remove(at,seq.Length).Insert(at,"\"sequence\":"+(Data.sequence+1)+",");LastPatchMs=watch.Elapsed.TotalMilliseconds;
-   string temp=Manifest+"."+Guid.NewGuid().ToString("N")+".tmp";watch.Restart();
+   watch.Restart();
+   ReplaceManifest(next,false);
+   foreach(var e in appended)entityIndex[e.id]=e;
+   if(removed!=null)foreach(var e in removed)entityIndex.Remove(e.id);
+   LastCommitMs=watch.Elapsed.TotalMilliseconds;
+  }
+  void ReplaceManifest(string next,bool preAngleBackup){
+   string temp=Manifest+"."+Guid.NewGuid().ToString("N")+".tmp";
    using(var hold=new FileStream(Path.Combine(Root,".write.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){
     var conflict=Stopwatch.StartNew();if(expected!=Codec.HashFile(Manifest))throw new IOException("项目被另一进程修改，请重新打开");LastConflictMs=conflict.Elapsed.TotalMilliseconds;
-    try{var bytes=new UTF8Encoding(false).GetBytes(next);string hash=Codec.Hash(bytes);
+    try{var bytes=new UTF8Encoding(false).GetBytes(next);if(preAngleBackup&&bytes.Length>16*1024*1024)throw new InvalidDataException("清单超过 IDS 16 MiB 上限");string hash=Codec.Hash(bytes);
      using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){output.Write(bytes,0,bytes.Length);output.Flush(true);}Work.Report("HOTFIX_COMMIT_PRE_REPLACE");
+     if(preAngleBackup)BackupBeforeAngles(Manifest);
      File.Replace(temp,Manifest,Manifest+".backup",true);
      expected=hash;committedJson=next;Data.sequence++;
-     foreach(var e in appended)entityIndex[e.id]=e;
-     if(removed!=null)foreach(var e in removed)entityIndex.Remove(e.id);
     }finally{if(File.Exists(temp))File.Delete(temp);}
    }
-   LastCommitMs=watch.Elapsed.TotalMilliseconds;
   }
   internal BatchUndo MarkNormalBatch(IEnumerable<string> ids,string actor){
    if(String.IsNullOrWhiteSpace(actor))throw new InvalidDataException("审核人不能为空");

@@ -104,7 +104,8 @@ namespace Ivad.Annotator {
         for(int y=0;y<height;y++)Marshal.Copy(IntPtr.Add(data,(layout.Stride<0?layout.CodedHeight-1-layout.Y-y:layout.Y+y)*Math.Abs(layout.Stride)+layout.X*4),pixels,y*width*4,width*4);
         var bitmap=BitmapSource.Create(width,height,96,96,PixelFormats.Bgr32,null,pixels,width*4);
         string png=Path.Combine(stage,count+".png");var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create(png))encoder.Save(output);
-        pending.Add(Tuple.Create(png,new Dictionary<string,object>{{"video_id",videoId},{"width",width},{"height",height},{"pts_us",stamp/10},{"source_timestamp_100ns",stamp},{"time_source","media_foundation_sample"},{"decode_index",index-1},{"state","unannotated"},{"sampling_interval_seconds",seconds},{"sampling_start_seconds",from},{"sampling_end_seconds",until}}));
+        string geometry=String.Format(System.Globalization.CultureInfo.InvariantCulture,"mf-aperture:{0}:{1}:{2}:{3}",layout.CodedWidth,layout.CodedHeight,layout.X,layout.Y);
+        pending.Add(Tuple.Create(png,new Dictionary<string,object>{{"video_id",videoId},{"width",width},{"height",height},{"pts_us",stamp/10},{"source_timestamp_100ns",stamp},{"time_source","media_foundation_sample"},{"decode_index",index-1},{"state","unannotated"},{"angle_geometry",geometry},{"sampling_interval_seconds",seconds},{"sampling_start_seconds",from},{"sampling_end_seconds",until}}));
         count++;Work.Report(total<0?"抽帧 "+count+"；上限="+maximum+"；PTS="+(stamp/10000000.0).ToString("F3")+"s":"IVAD_PROGRESS|正在抽帧|"+count+"|"+total);
        }finally{OK(Fn<UnlockBuffer>(buffer,4)(buffer));}
       }finally{Marshal.Release(buffer);}

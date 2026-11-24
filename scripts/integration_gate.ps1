@@ -1,5 +1,5 @@
 ﻿# SPDX-License-Identifier: Apache-2.0
-param([string]$OutputDirectory='build/integrated-release-20261103',[string]$EvidenceDirectory='integration/20261103/gate')
+param([string]$OutputDirectory='build/integrated-release-20261103',[string]$EvidenceDirectory='integration/20261103/gate',[string]$RealVideo)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $out=[IO.Path]::GetFullPath((Join-Path $root $EvidenceDirectory))
@@ -20,15 +20,16 @@ try{& (Join-Path $PSScriptRoot 'build.ps1') -Configuration Release -OutputDirect
 if(Test-Path -LiteralPath $exe){
  $last=(Get-Content -LiteralPath (Join-Path $root 'build/test-data/latest.txt') -Raw).Trim()
  Run-OwnTest 'WPF-regressions' @('--ui-check',('"'+$out+'\wpf"'),('"'+$last+'\full.ids.zip"'))
+ Run-OwnTest 'angle-WPF-regressions' @('--angle-ui-check',('"'+$out+'\angle-wpf"'),('"'+$last+'\full.ids.zip"'))
  Run-OwnTest 'H1-H3-transactions' @('--hotfix-check',('"'+$out+'\hotfix"'))
  Run-OwnTest 'H4-H5-selection-queue' @('--h45-check',('"'+$out+'\h45"'))
  Run-OwnTest 'batch-normal-925-regressions' @('--batch-normal-check',('"'+$out+'\batch-normal"'))
  Run-OwnTest 'batch-normal-new-process-reopen' @('--batch-normal-reopen',('"'+$out+'\batch-normal"'))
  Run-OwnTest 'deployment-sequence' @('--deployment-check',('"'+$out+'\deployment"'))
  Run-OwnTest 'deployment-new-process-reopen' @('--deployment-reopen',('"'+$out+'\deployment"'))
- $realVideo=Get-ChildItem -LiteralPath (Join-Path $root 'projects') -File -Filter '*.mp4' | Select-Object -First 1
- if($realVideo){
-  Run-OwnTest 'real-video-integration' @('--integration-check',('"'+$out+'\real-video"'),('"'+$realVideo.FullName+'"'))
+ $media=if($RealVideo){Get-Item -LiteralPath $RealVideo}else{Get-ChildItem -LiteralPath (Join-Path $root 'projects') -File -Filter '*.mp4' | Select-Object -First 1}
+ if($media){
+  Run-OwnTest 'real-video-integration' @('--integration-check',('"'+$out+'\real-video"'),('"'+$media.FullName+'"'))
   Run-OwnTest 'real-video-restart-and-export' @('--integration-reopen',('"'+$out+'\real-video"'))
  }else{$results.Add(@{name='real-video-integration';status='MISSING'})}
  try{

@@ -33,7 +33,7 @@ namespace Ivad.Annotator {
   void ClearImageCache(){bitmapLru.Clear();bitmapBytes=0;batchUndo=null;}
   Entity LatestReview(string id){Entity r;return latestReviews.TryGetValue(id,out r)?r:null;}
   string FrameLabel(Entity f){return (f.Number("pts_us")/1000000).ToString("F3",System.Globalization.CultureInfo.InvariantCulture)+" s · "+FrameStateText(f.Text("state"));}
-  bool FrameMatches(Entity f){if(frameStateFilter.SelectedIndex==3 ? f.Text("queue_deleted")!="True" : f.Text("queue_deleted")=="True")return false;var v=frameVideoFilter.SelectedItem as Choice;var r=LatestReview(f.id);return (v==null||v.Id==""||v.Id==f.Text("video_id"))&&(frameStateFilter.SelectedIndex==0||frameStateFilter.SelectedIndex==3||(frameStateFilter.SelectedIndex==1?(r==null||r.Text("status")!="confirmed"):r!=null&&r.Text("status")=="confirmed"));}
+  bool FrameMatches(Entity f){if(frameStateFilter.SelectedIndex==3 ? f.Text("queue_deleted")!="True" : f.Text("queue_deleted")=="True")return false;var v=frameVideoFilter.SelectedItem as Choice;var r=LatestReview(f.id);return AngleFrameMatches(f)&&(v==null||v.Id==""||v.Id==f.Text("video_id"))&&(frameStateFilter.SelectedIndex==0||frameStateFilter.SelectedIndex==3||(frameStateFilter.SelectedIndex==1?(r==null||r.Text("status")!="confirmed"):r!=null&&r.Text("status")=="confirmed"));}
   void BuildFrameFilters(Panel panel){
    frames.SelectionMode=SelectionMode.Extended;
    frameStateFilter.ItemsSource=new[]{"全部状态","待标注 / 未确认","已确认","已删除"};frameStateFilter.SelectedIndex=0;
@@ -43,16 +43,16 @@ namespace Ivad.Annotator {
    panel.Children.Add(new TextBlock{Text="Ctrl 多选 · Shift 范围选择",FontSize=11,TextWrapping=TextWrapping.Wrap});
   }
   int acceptedVideo=0,acceptedState=0;
-  void ChangeFrameFilter(){if(filtering||store==null)return;if(busy||polygon.Count>0||start.HasValue||reviewEdited){filtering=true;frameVideoFilter.SelectedIndex=acceptedVideo;frameStateFilter.SelectedIndex=acceptedState;filtering=false;status.Text="请先保存审核选择并完成或取消绘制，再切换筛选。草稿已保留。";return;}acceptedVideo=frameVideoFilter.SelectedIndex;acceptedState=frameStateFilter.SelectedIndex;ApplyFrameFilter();}
+  void ChangeFrameFilter(){if(filtering||store==null)return;if(busy||polygon.Count>0||start.HasValue||reviewEdited||AngleHasFrameDraft){filtering=true;frameVideoFilter.SelectedIndex=acceptedVideo;frameStateFilter.SelectedIndex=acceptedState;angleFilter.SelectedIndex=acceptedAngleFilter;filtering=false;status.Text="请先保存审核选择并完成或取消绘制，再切换筛选。草稿已保留。";return;}acceptedVideo=frameVideoFilter.SelectedIndex;acceptedState=frameStateFilter.SelectedIndex;acceptedAngleFilter=angleFilter.SelectedIndex;ApplyFrameFilter();}
   void RebuildFrameMetadata(){
    orderedFrames=store.Data.entities.Where(e=>e.kind=="Frame").OrderBy(e=>e.Text("video_id")).ThenBy(e=>e.Number("source_timestamp_100ns")).ToList();
    shapeIndex=store.Data.entities.Where(e=>e.kind=="Annotation"||e.kind=="ROI").GroupBy(e=>e.Text("frame_id")).ToDictionary(g=>g.Key,g=>g.ToList());
    latestReviews=store.Data.entities.Where(e=>e.kind=="Review").GroupBy(e=>e.Text("frame_id")).ToDictionary(g=>g.Key,g=>g.Last());confirmedCount=latestReviews.Values.Count(e=>e.Text("status")=="confirmed");
    frameChoices=orderedFrames.ToDictionary(e=>e.id,e=>new Choice{Id=e.id,Name=FrameLabel(e)});
-   filtering=true;string old=(frameVideoFilter.SelectedItem as Choice)==null?"":((Choice)frameVideoFilter.SelectedItem).Id;var choices=new List<Choice>{new Choice{Id="",Name="全部视频"}};choices.AddRange(store.Data.entities.Where(e=>e.kind=="Video").Select(e=>new Choice{Id=e.id,Name=e.Text("original_name")}));frameVideoFilter.ItemsSource=choices;frameVideoFilter.SelectedItem=choices.FirstOrDefault(c=>c.Id==old)??choices[0];acceptedVideo=frameVideoFilter.SelectedIndex;acceptedState=frameStateFilter.SelectedIndex;filtering=false;
+   filtering=true;string old=(frameVideoFilter.SelectedItem as Choice)==null?"":((Choice)frameVideoFilter.SelectedItem).Id;var choices=new List<Choice>{new Choice{Id="",Name="全部视频"}};choices.AddRange(store.Data.entities.Where(e=>e.kind=="Video").Select(e=>new Choice{Id=e.id,Name=e.Text("original_name")}));frameVideoFilter.ItemsSource=choices;frameVideoFilter.SelectedItem=choices.FirstOrDefault(c=>c.Id==old)??choices[0];acceptedVideo=frameVideoFilter.SelectedIndex;acceptedState=frameStateFilter.SelectedIndex;acceptedAngleFilter=angleFilter.SelectedIndex;filtering=false;
    visibleFrames=new ObservableCollection<Choice>(orderedFrames.Where(FrameMatches).Select(e=>frameChoices[e.id]));visibleConfirmedCount=visibleFrames.Count(c=>LatestReview(c.Id)!=null&&LatestReview(c.Id).Text("status")=="confirmed");frames.ItemsSource=visibleFrames;
   }
-  void ClearFrame(){frame=null;selected=null;image.Source=null;videoStill.Source=null;geometries.ItemsSource=null;canvas.Children.Clear();canvas.Children.Add(image);UpdateFrameDetails();}
+  void ClearFrame(){ResetAngleTool();angleInstructions.Text=angleReadout.Text="";frame=null;selected=null;image.Source=null;videoStill.Source=null;geometries.ItemsSource=null;canvas.Children.Clear();canvas.Children.Add(image);UpdateFrameDetails();}
   void ApplyFrameFilter(){
    string old=frame==null?null:frame.id;refreshing=true;visibleFrames=new ObservableCollection<Choice>(orderedFrames.Where(FrameMatches).Select(e=>frameChoices[e.id]));visibleConfirmedCount=visibleFrames.Count(c=>LatestReview(c.Id)!=null&&LatestReview(c.Id).Text("status")=="confirmed");frames.ItemsSource=visibleFrames;frames.SelectedItem=visibleFrames.FirstOrDefault(c=>c.Id==old);if(frames.SelectedItem==null&&visibleFrames.Count>0)frames.SelectedIndex=0;refreshing=false;
    if(frames.SelectedItem==null)ClearFrame();else{frame=store.Find(((Choice)frames.SelectedItem).Id);selected=null;ShowFrame();}UpdateVideoFrames();

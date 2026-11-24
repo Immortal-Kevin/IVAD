@@ -9,7 +9,7 @@ namespace Ivad.Ids {
    var video=Find(frame.Text("video_id"));var camera=Find(video.Text("camera_id"));var equipment=Find(camera.Text("equipment_id"));var project=Find(Data.project_id);var site=Find(project.Text("site_id"));
    var entities=new List<Entity>{site,project,equipment,camera,video,frame,geometry};if(geometry.kind=="Annotation")entities.Add(Find(geometry.Text("fault_id")));
    var paths=new HashSet<string>(new[]{video.Text("asset_path"),frame.Text("asset_path")});
-   Rules.Validate(new Document{project_id=Data.project_id,sequence=Data.sequence,entities=entities,assets=paths.Select(path=>assetIndex[path]).ToList()});
+   Rules.Validate(new Document{project_id=Data.project_id,sequence=Data.sequence,entities=entities,assets=paths.Select(path=>assetIndex[path]).ToList()},false);
   }
   internal Entity AddGeometryCurrent(string id,string fault,string shape,double[] points,bool roi){
    var frame=Find(id);VerifyCurrent(frame);int n=Data.entities.Count;
@@ -22,7 +22,9 @@ namespace Ivad.Ids {
    var e=Find(id);if((e.kind!="Annotation"&&e.kind!="ROI")||String.IsNullOrWhiteSpace(actor)||e.revision==Int32.MaxValue)throw new InvalidDataException("标注或审核人无效");
    if(e.Text("deleted")=="True")throw new InvalidDataException("标注已删除");
    var frame=Find(e.Text("frame_id"));VerifyCurrent(frame);var before=CloneEntity(e);int n=Data.entities.Count;
-   try{if(deleted)e.data["deleted"]=true;else e.data["points"]=points;e.revision++;ValidateLocalGeometry(frame,e);Revise(e,actor);CommitFrames(new[]{before},Data.entities.Skip(n).ToList());return e;}
+   try{if(deleted){e.data["deleted"]=true;e.data.Remove(Angles.MeasurementKey);}else e.data["points"]=points;e.revision++;ValidateLocalGeometry(frame,e);
+    if(!deleted)FlagMovedAngle(e,points);
+    Revise(e,actor);CommitFrames(new[]{before},Data.entities.Skip(n).ToList());return e;}
    catch{e.data=before.data;e.revision=before.revision;RemoveTail(n);throw;}
   }
  }

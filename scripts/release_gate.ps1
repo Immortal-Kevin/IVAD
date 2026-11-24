@@ -1,7 +1,7 @@
 ﻿# SPDX-License-Identifier: Apache-2.0
-param([switch]$Integrated,[string]$OutputDirectory='build/integrated-release-20261103',[string]$EvidenceDirectory='integration/20261103/gate')
+param([switch]$Integrated,[string]$OutputDirectory='build/integrated-release-20261103',[string]$EvidenceDirectory='integration/20261103/gate',[string]$RealVideo)
 $ErrorActionPreference='Stop'
-if($Integrated){& (Join-Path $PSScriptRoot 'integration_gate.ps1') -OutputDirectory $OutputDirectory -EvidenceDirectory $EvidenceDirectory;exit $LASTEXITCODE}
+if($Integrated){& (Join-Path $PSScriptRoot 'integration_gate.ps1') -OutputDirectory $OutputDirectory -EvidenceDirectory $EvidenceDirectory -RealVideo $RealVideo;exit $LASTEXITCODE}
 $root=Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
@@ -15,6 +15,10 @@ try {
  $ui=Start-Process -FilePath $exe -ArgumentList @('--ui-check',('"'+$uiOutput+'"'),('"'+(Join-Path $last 'full.ids.zip')+'"')) -WindowStyle Hidden -PassThru
  if(-not $ui.WaitForExit(60000)){$ui.Kill();throw 'WPF内部控件检查超时（非真实GUI验收）'}
  if($ui.ExitCode -ne 0){throw "WPF内部控件检查失败：$uiOutput/results.json"}
+ $angleOutput=Join-Path $last 'angle-wpf'
+ $ui=Start-Process -FilePath $exe -ArgumentList @('--angle-ui-check',('"'+$angleOutput+'"'),('"'+(Join-Path $last 'full.ids.zip')+'"')) -WindowStyle Hidden -PassThru
+ if(-not $ui.WaitForExit(60000)){$ui.Kill();throw '角度 WPF 控件检查超时'}
+ if($ui.ExitCode -ne 0){throw "角度 WPF 控件检查失败：$angleOutput/angle-wpf-results.json"}
  $source=Join-Path $last 'source'
  $shot=Join-Path $root 'governance/evidence/annotator-smoke.png'
  if(Test-Path -LiteralPath ($shot+'.error.txt')){Remove-Item -LiteralPath ($shot+'.error.txt')}

@@ -28,6 +28,7 @@ partial class Tests {
   File.WriteAllBytes(path,Bytes(w=>Chunk(w,"RIFF",List("AVI ",x=>{Chunk(x,"LIST",header);Chunk(x,"LIST",movi);})))) ;
  }
  [STAThread] static int Main(string[] args){
+  if(args.Length==4&&args[0]=="--angle-real")return CheckRealAngles(args[1],args[2],args[3]);
   string root=Path.GetFullPath(args[0]);Directory.CreateDirectory(root);root=Path.Combine(root,DateTime.UtcNow.ToString("yyyyMMddTHHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8));Directory.CreateDirectory(root);
   Store s=null;Entity camera=null,video=null,frame=null,fault=null;string full=Path.Combine(root,"full.ids.zip"),delta=Path.Combine(root,"delta.ids.zip");Document baseline=null;
   Test("project/create-reopen",()=>{s=Store.Create(Path.Combine(root,"source"),"测试项目","测试厂区");var d=new Store(s.Root);Assert(d.Data.project_id==s.Data.project_id,"stable ID");});
@@ -59,6 +60,7 @@ partial class Tests {
   Test("storage/windows-reserved-paths",()=>{foreach(string p in new[]{"assets/CON.txt","assets/a:stream","assets/../x","assets/a\\b","assets/end. "})Reject(()=>Rules.SafePath(s.Root,p));});
   Extended(root);
   WorkflowTests(root);
+  AngleTests(root,full);
   File.WriteAllText(Path.Combine(root,"results.json"),Codec.Json(new{passed=pass,failed=fail,tests=results}));File.WriteAllText(Path.Combine(Path.GetFullPath(args[0]),"latest.txt"),root);
   Console.WriteLine("RESULT passed="+pass+" failed="+fail+" artifacts="+root);return fail==0?0:1;
  }

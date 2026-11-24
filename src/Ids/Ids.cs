@@ -51,7 +51,8 @@ namespace Ivad.Ids {
    if(File.Exists(full))Need((File.GetAttributes(full)&FileAttributes.ReparsePoint)==0,"不允许文件链接");
    return full;
   }
-  public static void Validate(Document d){
+  public static void Validate(Document d){Validate(d,true);}
+  internal static void Validate(Document d,bool includeAngles){
    Need(d!=null&&d.schema=="ids/1.0"&&d.sequence>=0&&d.entities!=null&&d.assets!=null,"不支持的IDS文档");
    var ids=new Dictionary<string,Entity>();
    foreach(var e in d.entities){Guid g;Need(e!=null&&Guid.TryParseExact(e.id,"D",out g)&&g!=Guid.Empty&&Kinds.Contains(e.kind)&&e.revision>0&&e.data!=null,"实体无效");Need(!ids.ContainsKey(e.id),"重复ID");ids.Add(e.id,e);}
@@ -90,6 +91,7 @@ namespace Ivad.Ids {
     if(e.kind=="Revision"){Need(ids.ContainsKey(e.Text("entity_id"))&&!String.IsNullOrWhiteSpace(e.Text("actor"))&&!String.IsNullOrWhiteSpace(e.Text("utc")),"修订关联缺失");Need(e.Number("entity_revision")>=1&&e.data.ContainsKey("snapshot"),"修订快照缺失");}
    }
    Need(!d.entities.Where(e=>e.kind=="Frame").GroupBy(e=>e.Text("video_id")+"/"+e.Text("source_timestamp_100ns")).Any(g=>g.Count()>1),"重复源视频PTS帧");
+   if(includeAngles)Angles.Validate(d,ids);
   }
   public static void VerifyAssets(Document d,string root){foreach(var a in d.assets){string p=SafePath(root,a.path);Need(File.Exists(p)&&new FileInfo(p).Length==a.bytes&&Codec.HashFile(p)==a.sha256,"资产哈希不符: "+a.path);}}
  }
@@ -149,8 +151,8 @@ namespace Ivad.Ids {
    var a=CopyAsset(file);var existing=Data.entities.FirstOrDefault(e=>e.kind=="Video"&&e.Text("camera_id")==camera&&e.Text("asset_path")==a.path);if(existing!=null)return existing;
    var added=Add("Video",new Dictionary<string,object>{{"camera_id",camera},{"asset_path",a.path},{"original_name",Path.GetFileName(file)}});Revise(added,"local-user");Save();return added;
   }catch{AbortAssets();Reload();throw;}}
-  public void EditGeometry(string id,double[] points,string actor){var e=Find(id);if((e.kind!="Annotation"&&e.kind!="ROI")||e.Text("deleted")=="True")throw new InvalidDataException("请选择有效标注");e.data["points"]=points;e.revision++;Revise(e,actor);Save();}
-  public void DeleteGeometry(string id,string actor){var e=Find(id);if(e.kind!="Annotation"&&e.kind!="ROI")throw new InvalidDataException("请选择标注");if(e.Text("deleted")=="True")return;e.data["deleted"]=true;e.revision++;Revise(e,actor);Save();}
+  public void EditGeometry(string id,double[] points,string actor){EditGeometryCurrent(id,points,actor,false);}
+  public void DeleteGeometry(string id,string actor){var e=Find(id);if(e.kind!="Annotation"&&e.kind!="ROI")throw new InvalidDataException("请选择标注");if(e.Text("deleted")=="True")return;EditGeometryCurrent(id,null,actor,true);}
   public Entity AddAnnotation(string frame,string fault,string shape,double[] points,bool roi){
    var data=new Dictionary<string,object>{{"frame_id",frame},{"fault_id",fault},{"shape",shape},{"points",points},{"coordinate_space","source_pixels"}};
    if(roi)data["camera_id"]=Find(Find(frame).Text("video_id")).Text("camera_id");
@@ -201,7 +203,10 @@ namespace Ivad.Ids {
      var now=new Store(target);if((now.Data==null)!=(existing.Data==null)||(now.Data!=null&&Codec.Fingerprint(now.Data)!=Codec.Fingerprint(existing.Data)))throw new IOException("导入期间目标已变更");
      foreach(var a in doc.assets){string src=Rules.SafePath(stage,a.path),dst=Rules.SafePath(target,a.path);if(!File.Exists(src))continue;if(File.Exists(dst)){if(Codec.HashFile(dst)!=a.sha256)throw new InvalidDataException("已有文件冲突");}else{Directory.CreateDirectory(Path.GetDirectoryName(dst));File.Move(src,dst);newFiles.Add(dst);}}
      string m=Path.Combine(stage,"commit.json");File.WriteAllText(m,Codec.Json(doc),new UTF8Encoding(false));
-     Work.Check();string dest=Path.Combine(target,"project.ids.json");if(File.Exists(dest))File.Replace(m,dest,dest+".backup",true);else File.Move(m,dest);committed=true;
+     Work.Check();string dest=Path.Combine(target,"project.ids.json");if(File.Exists(dest)){
+      if(!Store.HasAngles(now.Data)&&Store.HasAngles(doc))Store.BackupBeforeAngles(dest);
+      File.Replace(m,dest,dest+".backup",true);
+     }else File.Move(m,dest);committed=true;
     }
     return new Store(target);
    }finally{if(!committed&&newFiles.Count>0)Store.CleanupOwned(target,newFiles);if(Directory.Exists(stage))Directory.Delete(stage,true);}
