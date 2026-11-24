@@ -1,5 +1,9 @@
 # IVAD v1.1 开发进度（2026-10-26）
 
+## 2026-11-24 角度标注
+
+本地开发版 1.1.6.0 增加版本化机位角度基线、所选图片批量应用及撤销、普通框内两点测角、独立角度审核和 IDS 可选扩展。旧项目、旧包、原片本地复测及旧 Trainer 检测投影均已验证。见 [实施报告](ANNOTATOR_ANGLE_BASELINE_IMPLEMENTATION_REPORT.md)。
+
 旧Intel P0未完整验收，历史报告不变成NVIDIA进度。用户v1.1授权已取代旧路线，Ultralytics退休；当前产品为Annotator、IDS、Full三个边界。
 
 ## 已完成
