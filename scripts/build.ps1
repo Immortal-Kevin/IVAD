@@ -23,8 +23,8 @@ $sources += (Join-Path $root 'src/Annotator/HotfixChecks.cs'),(Join-Path $root '
 $sources += (Join-Path $root 'src/Annotator/RangeFrameList.cs'),(Join-Path $root 'src/Annotator/QueueUi.cs'),(Join-Path $root 'src/Annotator/H45Checks.cs'),(Join-Path $root 'src/Ids/QueueTransactions.cs')
 $sources += (Join-Path $root 'src/Ids/StableIdsConverter.cs')
 $sources += (Join-Path $root 'src/Annotator/ViewportAndIdsUi.cs'),(Join-Path $root 'src/Annotator/IntegrationChecks.cs'),(Join-Path $root 'src/Annotator/IntegrationVersion.cs'),(Join-Path $root 'src/Annotator/BatchNormalChecks.cs')
-$angleSources=@((Join-Path $root 'src/Ids/Angles.cs'),(Join-Path $root 'src/Ids/AngleTransactions.cs'))
-$sources += $angleSources,(Join-Path $root 'src/Annotator/AngleUi.cs'),(Join-Path $root 'src/Annotator/AngleUiChecks.cs')
+$angleSources=@((Join-Path $root 'src/Ids/Angles.cs'),(Join-Path $root 'src/Ids/AngleTransactions.cs'),(Join-Path $root 'src/Ids/VideoAngles.cs'),(Join-Path $root 'src/Ids/MonitorTraining.cs'))
+$sources += $angleSources,(Join-Path $root 'src/Annotator/AngleUi.cs'),(Join-Path $root 'src/Annotator/AngleUiChecks.cs'),(Join-Path $root 'src/Annotator/VideoAngleUi.cs')
 $staging=Join-Path $root ('build/compile/'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 $stagedExe=Join-Path $staging $exeName
@@ -45,7 +45,7 @@ try{Move-Item -LiteralPath $stagedExe -Destination $targetExe}catch{if($backup -
 if($Tests){
  $testSources=@((Join-Path $root 'src/Ids/QueueTransactions.cs'),(Join-Path $root 'src/Ids/Ids.cs'),(Join-Path $root 'src/Ids/Work.cs'),(Join-Path $root 'src/Annotator/Media.cs'),(Join-Path $root 'src/Annotator/VideoJobs.cs'),(Join-Path $root 'tests/Tests.cs'),(Join-Path $root 'tests/ExtendedTests.cs'),(Join-Path $root 'tests/MediaFixtures.cs'),(Join-Path $root 'tests/FixtureContainers.cs'))
  $testSources += (Join-Path $root 'src/Ids/StableIdsConverter.cs'),(Join-Path $root 'src/Ids/GeometryTransactions.cs'),(Join-Path $root 'src/Ids/FrameTransactions.cs'),(Join-Path $root 'src/Annotator/Workflow.cs'),(Join-Path $root 'tests/WorkflowTests.cs')
- $testSources += $angleSources,(Join-Path $root 'tests/AngleTests.cs'),(Join-Path $root 'tests/AngleRealChecks.cs')
+ $testSources += $angleSources,(Join-Path $root 'tests/AngleTests.cs'),(Join-Path $root 'tests/AngleRealChecks.cs'),(Join-Path $root 'tests/VideoAngleTests.cs')
  & $compiler /nologo /target:exe /platform:x64 /optimize+ /utf8output ('/out:'+(Join-Path $out 'Ivad.Tests.exe')) @references @testSources
  if($LASTEXITCODE -ne 0){throw '测试编译失败'}
  & (Join-Path $out 'Ivad.Tests.exe') (Join-Path $root 'build/test-data')

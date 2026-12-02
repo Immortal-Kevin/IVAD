@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -15,7 +16,7 @@ namespace Ivad.Annotator {
   internal void OpenAngleUiFixture(string root){
    OpenProjectPath(root);
    annotationParameters.ApplyTemplate();UpdateLayout();
-   var section=Elements(annotationParameters).OfType<Expander>().FirstOrDefault(e=>Equals(e.Header,"角度基线与两点测角"));
+   var section=Elements(annotationParameters).OfType<Expander>().FirstOrDefault(e=>Equals(e.Header,"高级角度标注"));
    if(section!=null)section.IsExpanded=true;
    geometryDetails.IsExpanded=true;
    var box=Shapes().Where(e=>e.kind=="Annotation"&&e.Text("shape")=="box").OrderByDescending(e=>Angles.Measurement(e)!=null).FirstOrDefault();
@@ -95,6 +96,67 @@ namespace Ivad.Annotator {
     var bitmap=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
     bitmap.Render(this);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
     using(var file=File.Create(Path.Combine(output,"annotator-angle-wpf.png")))encoder.Save(file);
+   });
+   test("monitor / drag to draw, select to undo, common category and frame navigation",()=>{
+    Use(Packages.Import(package,Path.Combine(output,"monitor-project")));
+    Navigate("角度基线");UpdateLayout();
+    Check(tabs.SelectedIndex==2&&monitorFrames.Items.Count>1&&monitorImage.Source!=null,"separate video frame workspace");
+    Check(((Choice)monitorFrames.Items[0]).Name.EndsWith("异常"),"frame retains existing abnormal state");
+    monitorFaults.SelectedIndex=1;
+    string category=SelectedMonitorFault();
+    drawMonitorRegion.IsChecked=true;
+    double scale=MonitorScale();
+    foreach(var p in new[]{new Point(3,2),new Point(55,3),new Point(49,42),new Point(5,35)})
+     MonitorClick(new Point(p.X*scale,p.Y*scale));
+    var originalRegion=monitorRegionDraft;
+    foreach(var p in new[]{new Point(2,5),new Point(54,6),new Point(50,41),new Point(5,37)})
+     MonitorClick(new Point(p.X*scale,p.Y*scale));
+    Action undo=()=>undoMonitor.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    selectMonitorDrawing.IsChecked=true;
+    PickMonitorDrawing(new Point(6*scale,32*scale));
+    Check(undoMonitor.IsEnabled&&monitorRegionDraft!=originalRegion,"replacement region ready for undo");
+    undo();
+    Check(monitorRegionDraft==originalRegion,"undo restores the preceding four-point region");
+    drawMonitorBaseline.IsChecked=true;
+    Action<double,double,double,double> drag=(x1,y1,x2,y2)=>{
+     Check(BeginMonitorStroke(new Point(x1*scale,y1*scale)),"mouse down begins a stroke");
+     PreviewMonitorStroke(new Point(x2*scale,y2*scale));
+     Check(monitorStrokePreview.Points.Count==2,"drag previews both points before release");
+     FinishMonitorStroke(new Point(x2*scale,y2*scale));
+    };
+    drag(7,12,41,15);
+    selectMonitorDrawing.IsChecked=true;
+    PickMonitorDrawing(new Point(7*scale,12*scale));
+    undo();
+    Check(monitorBaselineDraft==null&&monitorRegionDraft==originalRegion,"undo removes only completed baseline");
+    drawMonitorBaseline.IsChecked=true;
+    drag(41,15,7,12);
+    Check(applyMonitor.IsEnabled,"completed drafts can be applied");
+    ApplyMonitorSetup();AwaitOperation();
+    Check(!undoMonitor.IsEnabled&&CurrentMonitorSetup().fault_id==category,"apply saves baseline and category");
+    Action<Key> arrow=key=>RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(this),0,key){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+    arrow(Key.Right);UpdateLayout();
+    Check(monitorFrames.SelectedIndex==1,"right arrow advances");
+    scale=MonitorScale();
+    drag(12,20,39,25);AwaitOperation();
+    drag(14,30,40,24);AwaitOperation();
+    Check(monitorLines.Items.Count==2&&monitorCanvas.Children.OfType<System.Windows.Shapes.Polygon>().Any(),"both lines and the shared region visible");
+    Check(VideoAngles.Lines(new Store(store.Root).Find(monitorFrame.id)).All(l=>l.fault_id==category),"baseline and scraper lines share persisted category");
+    selectMonitorDrawing.IsChecked=true;PickMonitorDrawing(new Point(14*scale,30*scale));undo();AwaitOperation();
+    Check(monitorLines.Items.Count==1,"undo removes selected scraper line only");
+    arrow(Key.Left);
+    Check(monitorFrames.SelectedIndex==0&&monitorFrame.Text("state")=="abnormal","previous frame preserves inherited state");
+    drawMonitorLine.IsChecked=true;
+    string firstFrameId=monitorFrame.id;
+    drag(12,20,39,25);
+    arrow(Key.Right);AwaitOperation();
+    Check(monitorFrames.SelectedIndex==1&&VideoAngles.Lines(new Store(store.Root).Find(firstFrameId)).Length==1,
+     "right arrow during save waits for persistence then advances");
+    UpdateLayout();
+    var shot=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
+    shot.Render(this);
+    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(shot));
+    using(var file=File.Create(Path.Combine(output,"video-angle-wpf.png")))png.Save(file);
    });
    File.WriteAllText(Path.Combine(output,"angle-wpf-results.json"),Codec.Json(new{failed=failures,mode="WPF window, controls and shared pointer handlers",tests=checks}));
    Close();

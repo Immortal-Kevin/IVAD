@@ -25,7 +25,8 @@ namespace Ivad.Ids {
    return binding==null?null:AngleCatalog().Single(b=>Angles.Key(b)==Angles.Key(binding));
   }
   internal static bool HasAngles(Document doc){
-   return doc!=null&&doc.entities.Any(e=>e.data.ContainsKey(Angles.CatalogKey)||e.data.ContainsKey(Angles.BindingKey)||e.data.ContainsKey(Angles.MeasurementKey));
+   return doc!=null&&doc.entities.Any(e=>e.data.ContainsKey(Angles.CatalogKey)||e.data.ContainsKey(Angles.BindingKey)||e.data.ContainsKey(Angles.MeasurementKey)||
+    e.data.ContainsKey(VideoAngles.SetupKey)||e.data.ContainsKey(VideoAngles.LineKey));
   }
   internal static void BackupBeforeAngles(string manifest){
    string backup=manifest+".pre-angle.backup";

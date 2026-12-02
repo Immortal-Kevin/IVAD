@@ -38,7 +38,7 @@ namespace Ivad.Annotator {
   sealed class AngleEdit {public AngleMeasurement Before,After;}
 
   void BuildAngleTools(){
-   Fold("角度基线与两点测角",()=>{
+   Fold("高级角度标注",()=>{
     Field("角度基线版本",angleBaselines);
     angleBaselines.SelectionChanged+=(s,e)=>UpdateBaselineInfo();
     actions.Children.Add(baselineInfo);
@@ -156,7 +156,7 @@ namespace Ivad.Annotator {
    referenceEditor.Visibility=Visibility.Collapsed;ResetAngleTool();
   }
   bool CanLeaveAngleProject(){
-   return !referenceDraft||MessageBox.Show(this,"基线草稿尚未保存。放弃草稿并继续？","未保存的角度基线",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK;
+   return (!referenceDraft||MessageBox.Show(this,"基线草稿尚未保存。放弃草稿并继续？","未保存的角度基线",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK)&&DiscardMonitorSettings();
   }
   void StartReferencePoints(){
    RequireFrame();if(!referenceDraft)return;

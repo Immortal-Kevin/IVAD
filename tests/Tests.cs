@@ -56,6 +56,7 @@ partial class Tests {
   Extended(root);
   WorkflowTests(root);
   AngleTests(root,full);
+  VideoAngleTests(root,full);
   File.WriteAllText(Path.Combine(root,"results.json"),Codec.Json(new{passed=pass,failed=fail,tests=results}));File.WriteAllText(Path.Combine(Path.GetFullPath(args[0]),"latest.txt"),root);
   Console.WriteLine("RESULT passed="+pass+" failed="+fail+" artifacts="+root);return fail==0?0:1;
  }
