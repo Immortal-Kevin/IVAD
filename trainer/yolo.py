@@ -46,7 +46,9 @@ def train(args, dataset, output, classes, evidence, split):
 
     validate = split["validation"]
 
-    class ObservedTrainer(DetectionTrainer):
+    pose = args.model in ("pose8", "pose11")
+    from ultralytics.models.yolo.pose import PoseTrainer
+    class ObservedTrainer(PoseTrainer if pose else DetectionTrainer):
         def get_dataloader(self, dataset_path, batch_size=16, rank=0, mode="train"):
             if mode == "val" and not validate:
                 # Ultralytics builds this slot even with val=False. No images enter it.
@@ -99,12 +101,20 @@ def train(args, dataset, output, classes, evidence, split):
             emit("metrics", values=measured)
             return
         measured.update(metrics(trainer.metrics or {}, {
+            "keypoint_map": ("metrics/mAP50-95(P)",),
             "map50": ("metrics/mAP50(B)",), "map": ("metrics/mAP50-95(B)",),
             "precision": ("metrics/precision(B)",), "recall": ("metrics/recall(B)",),
         }))
         emit("metrics", values=measured)
 
-    model = detector(args.weights) if args.weights else YOLO("yolov8n.yaml")
+    if pose:
+        architecture = "yolo11n-pose" if args.model == "pose11" else "yolov8n-pose"
+        reference = YOLO(architecture + ".yaml")
+        model = YOLO(str(args.weights)) if args.weights else reference
+        if model.task != "pose" or any(model.model.yaml.get(k) != reference.model.yaml.get(k) for k in ("scale", "backbone", "head")):
+            raise ValueError(f"请选择 {architecture} 的关键点权重")
+    else:
+        model = detector(args.weights) if args.weights else YOLO("yolov8n.yaml")
     model.add_callback("on_train_start", begin)
     model.add_callback("on_train_epoch_start", epoch)
     model.add_callback("on_train_batch_end", batch)

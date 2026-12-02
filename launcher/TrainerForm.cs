@@ -10,9 +10,9 @@ using System.Windows.Forms;
 internal sealed partial class TrainerForm : Form
 {
     private static readonly string[] PageNames = { "IDS 选取与导入", "项目训练", "训练视频验证" };
-    private static readonly string[] Models = { "yolo", "rf", "anomaly" };
+    private static readonly string[] Models = { "yolo", "rf", "anomaly", "pose11", "pose8", "rfpose" };
     private static readonly string[] Devices = { "cpu", "xpu", "cuda" };
-    private static readonly string[] ModelLabels = { "有框目标检测 · YOLOv8n", "有框目标检测 · RF-DETR Nano", "正常样本异常检测" };
+    private static readonly string[] ModelLabels = { "有框目标检测 · YOLOv8n", "有框目标检测 · RF-DETR Nano", "正常样本异常检测", "框与角度 · YOLO11n-Pose", "框与角度 · YOLOv8n-Pose", "框与角度 · RF-DETR Keypoint" };
     private static readonly string[] DeviceLabels = { "CPU", "Intel XPU", "NVIDIA CUDA" };
     private readonly Workspace workspace = new Workspace();
     private readonly ToolTip tooltips = new ToolTip { AutoPopDelay = 15000, InitialDelay = 300 };
@@ -34,7 +34,7 @@ internal sealed partial class TrainerForm : Form
     private readonly ListView sourceList = new ListView { Dock = DockStyle.Fill, View = View.Details,
         CheckBoxes = true, FullRowSelect = true, AccessibleName = "源视频",
         HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.FixedSingle };
-    private const int PurposeColumn = 4;
+    private const int PurposeColumn = 5;
     private const string TestOnly = "test_only";
     private readonly Label sourceTotals = Views.Single("");
     private readonly Button batchTest = Views.Button("勾选项设为仅测试");
@@ -56,7 +56,7 @@ internal sealed partial class TrainerForm : Form
         importer = new WorkerJob(this);
         trainer = new WorkerJob(this);
         verifier = new WorkerJob(this);
-        Text = "IVAD Open Trainer v0.2.9";
+        Text = "IVAD Open Trainer v0.2.10";
         Font = Views.UiFont(10);
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.Manual;
@@ -165,7 +165,7 @@ internal sealed partial class TrainerForm : Form
             nav[i] = button;
         }
         Views.Row(grid, new Panel(), -1);
-        var bottom = Views.Text("本地工作区   ·   v0.2.9", 9);
+        var bottom = Views.Text("本地工作区   ·   v0.2.10", 9);
         bottom.ForeColor = subtitle.ForeColor;
         bottom.Margin = Views.Pads(7, 0, 0, 0);
         Views.Row(grid, bottom, 24);
@@ -227,9 +227,10 @@ internal sealed partial class TrainerForm : Form
         sourceList.Columns.Add("总图数", Views.Px(78));
         sourceList.Columns.Add("正例图数", Views.Px(88));
         sourceList.Columns.Add("有效框数", Views.Px(88));
+        sourceList.Columns.Add("角度线数", Views.Px(88));
         sourceList.Columns.Add("用途 ▾", Views.Px(125));
         sourceList.Resize += delegate {
-            int nameWidth = sourceList.ClientSize.Width - Views.Scale(385, sourceList.DeviceDpi);
+            int nameWidth = sourceList.ClientSize.Width - Views.Scale(473, sourceList.DeviceDpi);
             sourceList.Columns[0].Width = Math.Max(Views.Scale(112, sourceList.DeviceDpi), nameWidth);
         };
         sourceList.ItemChecked += delegate(object sender, ItemCheckedEventArgs e) {
@@ -361,7 +362,7 @@ internal sealed partial class TrainerForm : Form
                 var video = item as Dictionary<string, object>;
                 string id = Workspace.Value(video, "id");
                 var row = new ListViewItem(new[] { Workspace.Value(video, "name"), Workspace.Value(video, "images"),
-                    Workspace.Value(video, "positive"), Workspace.Value(video, "boxes"), PurposeText(id) }) { Tag = id };
+                    Workspace.Value(video, "positive"), Workspace.Value(video, "boxes"), Workspace.Value(video, "angle_lines"), PurposeText(id) }) { Tag = id };
                 sourceList.Items.Add(row);
                 row.Checked = Project.SourceVideos.Contains(id) && Project.KnownSourceVideos.Contains(id);
             }
@@ -461,7 +462,15 @@ internal sealed partial class TrainerForm : Form
                     verified[project] = data;
                     var settings = workspace.Data.Projects[project];
                     InitializeSources(settings, path, (IList)data["videos"]);
+                    if (!String.Equals(settings.Ids, path, StringComparison.OrdinalIgnoreCase))
+                        settings.ReviewJson = null;
                     settings.Ids = path;
+                    if (String.IsNullOrEmpty(settings.ReviewJson))
+                    {
+                        var matches = Directory.GetFiles(Path.GetDirectoryName(path), "*逐根复核.json");
+                        if (matches.Length == 1) settings.ReviewJson = matches[0];
+                    }
+                    if (project == ProjectName) reviewPath.ShowPath(settings.ReviewJson, "请选择与 IDS 对应的复核 JSON");
                 }
                 RefreshImport();
                 if (code == 0 && data != null) SaveWorkspace(importState);

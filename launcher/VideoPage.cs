@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 internal sealed partial class TrainerForm
 {
-    private readonly ComboBox videoModel = Views.Choice("验证模型", ModelLabels);
+    private readonly ComboBox videoModel = Views.Choice("验证模型", ModelLabels[0], ModelLabels[1], ModelLabels[2]);
     private readonly ComboBox videoDevice = Views.Choice("推理设备", DeviceLabels);
     private readonly ComboBox weightSource = Views.Choice("权重来源", "当前项目产物", "本地权重");
     private readonly NumericUpDown videoSize = Views.Number("验证输入尺寸", 64, 2048, 384, 32);

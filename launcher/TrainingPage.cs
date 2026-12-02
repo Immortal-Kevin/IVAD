@@ -43,6 +43,10 @@ internal sealed partial class TrainerForm
     private static readonly Regex ConsoleCodes = new Regex(@"\x1b\[[0-9;?]*[a-zA-Z]", RegexOptions.Compiled);
     private PathView boundIds, outputPath, initialPath, artifactPath;
     private string trainingOutput, initialWeights;
+    private PathView reviewPath;
+    private readonly Button pickReview = Views.Button("选择");
+    private static bool AngleMode(string model)
+    { return model == "pose11" || model == "pose8" || model == "rfpose"; }
 
     private Control TrainingPage()
     {
@@ -53,6 +57,12 @@ internal sealed partial class TrainerForm
         Views.Field(left, "项目名称", trainProject);
         Views.Field(left, "已绑定 IDS", boundIds);
         Views.Field(left, "模式与模型", trainModel);
+        reviewPath = new PathView("逐根复核 JSON", tooltips, pickReview);
+        Views.Field(left, "角度复核文件", reviewPath);
+        pickReview.Click += delegate {
+            var file = Pick("选择当前 IDS 的逐根复核文件", "逐根复核 (*.json)|*.json");
+            if (file != null) { Project.ReviewJson = file; reviewPath.ShowPath(file); }
+        };
         Views.Field(left, "检测拆分", trainSplit);
         Views.Wrap(left, splitHint);
         Views.Row(left, splitHint, 32);
@@ -91,7 +101,9 @@ internal sealed partial class TrainerForm
         clearInitial.Click += delegate { initialWeights = null; initialPath.ShowPath(null, "从头训练"); };
         trainModel.SelectedIndexChanged += delegate {
             if (loading) return;
-            if (!String.IsNullOrEmpty(initialWeights) && !WeightSuffix(initialWeights, Key(Models, trainModel)))
+            UpdateSizeStep();
+            trainSize.Value = Math.Max(trainSize.Minimum, trainSize.Value - trainSize.Value % trainSize.Increment);
+            if (!String.IsNullOrEmpty(initialWeights))
             {
                 initialWeights = null;
                 initialPath.ShowPath(null, "从头训练");
@@ -134,8 +146,8 @@ internal sealed partial class TrainerForm
         tabs.TabPages.Add(logs);
         var metrics = new TabPage("训练指标") { BackColor = Color.White, Padding = Views.Pads(12), AutoScroll = true };
         var measured = Views.ScrollBody();
-        string[] keys = { "loss", "map50", "map", "precision", "recall" };
-        string[] labels = { "训练损失", "mAP@50", "mAP@50–95", "精确率", "召回率" };
+        string[] keys = { "loss", "map50", "map", "precision", "recall", "keypoint_map" };
+        string[] labels = { "训练损失", "mAP@50", "mAP@50–95", "精确率", "召回率", "角度端点 mAP@50–95" };
         for (int i = 0; i < keys.Length; i++)
         {
             var value = Views.Single("暂无");
@@ -170,6 +182,7 @@ internal sealed partial class TrainerForm
         SelectKey(DetectionSplits, trainSplit, Project.DetectionSplit);
         diagnosticReuse.Checked = Project.AllowDiagnosticReuse;
         SelectKey(Devices, trainDevice, Project.Device);
+        UpdateSizeStep();
         SetNumber(trainSize, Project.Size, 384);
         SetNumber(trainBatch, Project.Batch, 1);
         SetNumber(trainEpochs, Project.Epochs, ProjectName == Workspace.Preset ? 3 : 1);
@@ -179,6 +192,7 @@ internal sealed partial class TrainerForm
         trainingOutput = Project.Output ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "IVAD Training", ProjectName);
         initialWeights = Project.InitialWeights;
+        reviewPath.ShowPath(Project.ReviewJson, "请选择与 IDS 对应的复核 JSON");
         outputPath.ShowPath(trainingOutput);
         initialPath.ShowPath(initialWeights, "从头训练");
     }
@@ -198,23 +212,32 @@ internal sealed partial class TrainerForm
         Project.AnomalyRoi = anomalyRoi.Text;
     }
 
+    private void UpdateSizeStep()
+    {
+        bool pose = Key(Models, trainModel) == "rfpose";
+        trainSize.Increment = pose ? 24 : 32;
+        trainSize.Minimum = pose ? 72 : 64;
+        trainSize.Maximum = pose ? 2040 : 2048;
+    }
+
     private void RefreshModeFields()
     {
         string model = Key(Models, trainModel);
         bool detection = model != "anomaly";
         trainDevice.Enabled = trainSize.Enabled = trainBatch.Enabled = trainEpochs.Enabled = detection;
+        reviewPath.Enabled = AngleMode(model);
         trainSplit.Enabled = detection;
         diagnosticReuse.Enabled = detection && Key(DetectionSplits, trainSplit) == "frames";
         splitHint.Text = detection && Key(DetectionSplits, trainSplit) == "frames" ?
             "同源帧评估 · 同一事件的不同帧可跨集合" : "";
         anomalyRoi.Enabled = !detection;
-        earlyStop.Enabled = model == "rf";
+        earlyStop.Enabled = model == "rf" || model == "rfpose";
     }
 
     private static string WeightFilter(string model)
-    { return model == "anomaly" ? "正常模型 (*.npz)|*.npz" : model == "rf" ? "RF-DETR 权重 (*.pth)|*.pth" : "YOLOv8 权重 (*.pt)|*.pt"; }
+    { return model == "anomaly" ? "正常模型 (*.npz)|*.npz" : (model == "rf" || model == "rfpose") ? "RF-DETR 权重 (*.pth)|*.pth" : "YOLO 权重 (*.pt)|*.pt"; }
     private static bool WeightSuffix(string file, string model)
-    { return file != null && Path.GetExtension(file).Equals(model == "anomaly" ? ".npz" : model == "rf" ? ".pth" : ".pt", StringComparison.OrdinalIgnoreCase); }
+    { return file != null && Path.GetExtension(file).Equals(model == "anomaly" ? ".npz" : (model == "rf" || model == "rfpose") ? ".pth" : ".pt", StringComparison.OrdinalIgnoreCase); }
 
     private void StartTraining(bool planOnly)
     {
@@ -230,8 +253,8 @@ internal sealed partial class TrainerForm
         { SetStatus(trainStatus, "只有仅测试源，请勾选至少一个参与自动拆分的源视频。", Views.Error); return; }
         string model = Project.Model;
         bool detection = model != "anomaly";
-        if (!planOnly && detection && Project.Size % 32 != 0)
-        { SetStatus(trainStatus, "输入尺寸必须为 32 的倍数", Views.Error); return; }
+        if (detection && Project.Size % trainSize.Increment != 0)
+        { SetStatus(trainStatus, "输入尺寸必须为 " + DecimalArg(trainSize.Increment) + " 的倍数", Views.Error); return; }
         if (!planOnly && detection && !String.IsNullOrEmpty(initialWeights) && (!WeightSuffix(initialWeights, model) || !File.Exists(initialWeights)))
         { SetStatus(trainStatus, "初始权重不存在或文件扩展名与模型不匹配", Views.Error); return; }
         string failure = null;
@@ -239,6 +262,12 @@ internal sealed partial class TrainerForm
         string manifest = null;
         bool stoppedEarly = false;
         var args = new List<string> { planOnly ? "plan" : "train", "--ids", Project.Ids, "--model", model, "--output", trainingOutput };
+        if (AngleMode(model))
+        {
+            if (!File.Exists(Project.ReviewJson))
+            { SetStatus(trainStatus, "请先选择本 IDS 对应的逐根复核 JSON", Views.Error); return; }
+            args.AddRange(new[] { "--review", Project.ReviewJson });
+        }
         if (detection) args.AddRange(new[] { "--split-strategy", Project.DetectionSplit });
         if (detection && Project.DetectionSplit == "frames" && Project.AllowDiagnosticReuse) args.Add("--allow-diagnostic-reuse");
         if (!planOnly && detection)

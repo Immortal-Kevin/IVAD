@@ -183,6 +183,11 @@ def inspect_package(path):
     fault_map = [{"id": fault["id"], "name": fault["data"]["name"]} for fault in faults]
     states = Counter(entry["data"]["state"] for entry in kinds["Frame"])
     annotations = Counter(box[0] for frame in all_frames.values() for box in frame.boxes)
+    angle_lines = Counter()
+    for entry in kinds["Frame"]:
+        data = entry["data"]
+        if not data.get("queue_deleted"):
+            angle_lines[str(UUID(data["video_id"]))] += len(data.get("angle_lines_v1") or [])
     totals = Counter(frame.video for frame in all_frames.values())
     by_video = defaultdict(list)
     for frame in eligible:
@@ -200,7 +205,7 @@ def inspect_package(path):
             origin, offset = (asset[1], 0) if asset else (None, None)
         stats = counts(by_video[video])
         videos.append({"id": video, "name": entry["data"].get("original_name") or video,
-                       "images": totals[video], "positive": stats["positive"], "boxes": stats["boxes"],
+                       "images": totals[video], "positive": stats["positive"], "boxes": stats["boxes"], "angle_lines": angle_lines[video],
                        "source_origin": origin, "source_offset_us": offset})
     for index, label in enumerate(fault_map):
         label["annotations"] = annotations[index]
@@ -234,7 +239,7 @@ def write_plan(run, summary, frames, videos, mode, model, early_stop, limit=None
     if manifest["split_strategy"] == "frames":
         status = "同源帧评估" + (" · 无正例验证" if not manifest["validation"] else "")
     stop_status = ("不可用（无正例验证）" if not manifest["validation"] else
-                   "仅支持 RF-DETR" if model != "rf" else "开启" if early_stop else "关闭")
+                   "仅支持 RF-DETR" if model not in ("rf", "rfpose") else "开启" if early_stop else "关闭")
     if "valid" in manifest.get("diagnostic_sides", ()):
         status = "同源帧评估 · Val 训练内诊断"
         stop_status = "不可用（Val 含复用帧）"
@@ -286,13 +291,16 @@ def write_plan(run, summary, frames, videos, mode, model, early_stop, limit=None
     return splits, manifest
 
 
-def prepare(path, output, model, summary, splits):
+def prepare(path, output, model, summary, splits, instances=None):
     import yaml
 
     output.mkdir(parents=True)
     cats = summary["classes"]
     names = [category["name"] for category in cats]
-    yolo = model == "yolo"
+    pose = instances is not None
+    if pose:
+        names = ["normal","skew"]
+    yolo = model in ("yolo","pose8","pose11")
     with ZipFile(path) as archive:
         _, digest = read_manifest(archive)
         require(digest == summary["target_sha256"], "IDS changed after validation")
@@ -304,7 +312,9 @@ def prepare(path, output, model, summary, splits):
             if yolo:
                 labels.mkdir(parents=True)
             categories = [{"id": i + 1, "name": name, "supercategory": "defect",
-                           "ids_fault_id": cats[i]["id"]} for i, name in enumerate(names)]
+                           "ids_fault_id": cats[i]["id"] if not pose else None} for i, name in enumerate(names)]
+            if pose:
+                categories = [dict(id=i+1,name=n,keypoints=["left","right"],skeleton=[[1,2]]) for i,n in enumerate(names)]
             coco = {"info": {}, "licenses": [], "images": [], "annotations": [],
                     "categories": categories}
             for i, frame in enumerate(items, 1):
@@ -317,16 +327,22 @@ def prepare(path, output, model, summary, splits):
                     image.convert("RGB").save(images / file)
                 coco["images"].append(dict(id=i, file_name=file, width=frame.width, height=frame.height))
                 lines = []
-                for label, x1, y1, x2, y2 in frame.boxes:
+                items = instances[frame.id] if pose else [(b[0],b[1:],None) for b in frame.boxes]
+                for label, bounds, points in items:
+                    x1,y1,x2,y2 = bounds
                     width, height = x2 - x1, y2 - y1
                     if yolo:
                         coords = ((x1 + x2) / (2 * frame.width), (y1 + y2) / (2 * frame.height),
                                   width / frame.width, height / frame.height)
+                        if pose:
+                            coords += tuple(v for x,y in (points or [(0,0),(0,0)]) for v in (x/frame.width,y/frame.height,2 if points else 0))
                         lines.append(f"{label} " + " ".join(f"{v:.9g}" for v in coords))
                     else:
                         coco["annotations"].append(dict(id=len(coco["annotations"]) + 1, image_id=i,
                             category_id=label + 1, bbox=[x1, y1, width, height], area=width * height,
                             iscrowd=0, segmentation=[]))
+                        if pose:
+                            coco["annotations"][-1].update(keypoints=[v for x,y in (points or [(0,0),(0,0)]) for v in (x,y,2 if points else 0)],num_keypoints=2 if points else 0)
                 if yolo:
                     (labels / (frame.id + ".txt")).write_text("\n".join(lines), encoding="utf-8")
             if not yolo:
@@ -334,6 +350,6 @@ def prepare(path, output, model, summary, splits):
     if yolo:
         config = output / "data.yaml"
         config.write_text(yaml.safe_dump({"path": output.as_posix(), "train": "images/train",
-                         "val": "images/valid", "names": names}, allow_unicode=True), encoding="utf-8")
+                         "val": "images/valid", "names": names, **({"kpt_shape":[2,3],"flip_idx":[1,0]} if pose else {})}, allow_unicode=True), encoding="utf-8")
         return config
     return output

@@ -10,6 +10,7 @@ using System.Windows.Forms;
 public sealed class ProjectSettings
 {
     public string Ids { get; set; }
+    public string ReviewJson { get; set; }
     public string Model { get; set; }
     public string Device { get; set; }
     public decimal Size { get; set; }

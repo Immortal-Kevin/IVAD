@@ -19,9 +19,10 @@ from events import emit
 
 def options():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "plan", "train", "video", "probe-video", "evaluate", "angle-clip"])
+    parser.add_argument("action", choices=["train-reviewed-pose", "inspect", "plan", "train", "video", "probe-video", "evaluate", "angle-clip"])
+    parser.add_argument("--review", type=Path)
     parser.add_argument("--ids", type=Path)
-    parser.add_argument("--model", choices=["yolo", "rf", "anomaly"], default="yolo")
+    parser.add_argument("--model", choices=["yolo", "rf", "anomaly", "pose8", "pose11", "rfpose"], default="yolo")
     parser.add_argument("--device", choices=["cpu", "xpu", "cuda"], default="cpu")
     parser.add_argument("--size", type=int, default=384)
     parser.add_argument("--batch", type=int, default=1)
@@ -49,8 +50,9 @@ def options():
 
 
 def validate_size(args):
-    if args.size < 64 or args.size % 32:
-        raise ValueError("输入尺寸必须为不小于 64 的 32 的倍数")
+    step = 24 if args.model == "rfpose" else 32
+    if args.size < 64 or args.size % step:
+        raise ValueError(f"输入尺寸必须不小于 64，且为 {step} 的倍数")
 
 
 def configure(run):
@@ -97,8 +99,18 @@ def train(args, plan_only=False):
     emit("stage", value="正在准备训练数据")
     print(f"OUTPUT {run}", flush=True)
     mode = "anomaly" if args.model == "anomaly" else "detection"
+    pose = args.model in ("pose8", "pose11", "rfpose")
+    instances = None
+    if pose:
+        from review_pose import reviewed_instances
+        if args.review is None or not args.review.is_file():
+            raise ValueError("角度模式需要已确认的逐根复核 JSON")
+        instances = reviewed_instances(args, run)
+        frames = [f for f in frames if instances[f.id]]
     splits, split = write_plan(run, summary, frames, videos, mode, args.model, args.early_stop, args.limit,
                                args.test_only_video, args.split_strategy, args.allow_diagnostic_reuse)
+    if pose and not any(p for f in splits["train"] for _,_,p in instances[f.id]):
+        raise ValueError("训练拆分中没有已确认的角度端点")
     if plan_only:
         return
     if mode == "anomaly":
@@ -112,10 +124,10 @@ def train(args, plan_only=False):
           f"size: {args.size}; batch: {args.batch}; epochs: {args.epochs}", flush=True)
     from evidence import UpdateEvidence
 
-    dataset = prepare(args.ids, run / "dataset", args.model, summary, splits)
-    adapter = importlib.import_module(args.model)
+    dataset = prepare(args.ids, run / "dataset", args.model, summary, splits, instances)
+    adapter = importlib.import_module(("rf" if args.model=="rfpose" else "yolo") if pose else args.model)
     evidence = UpdateEvidence(args.device)
-    checkpoint, measured, completion = adapter.train(args, dataset, run, summary["classes"], evidence, split)
+    checkpoint, measured, completion = adapter.train(args, dataset, run, ([{"name":"normal"},{"name":"skew"}] if pose else summary["classes"]), evidence, split)
     if evidence.result is None:
         raise RuntimeError(f"No finite gradient and changed parameter observed on {args.device}")
     with checkpoint.open("rb") as stream:
@@ -124,7 +136,7 @@ def train(args, plan_only=False):
               "checkpoint": str(checkpoint.relative_to(run)), "checkpoint_sha256": digest,
               "update": evidence.result, "ids": summary, "metrics": measured,
               "validation": split["validation"], "split_manifest": "split-manifest.json", **completion}
-    if split["split_strategy"] == "frames" and split["planned"]["valid"]:
+    if not pose and split["split_strategy"] == "frames" and split["planned"]["valid"]:
         from evaluation import evaluate_frozen
 
         frozen = copy(args)
@@ -146,7 +158,7 @@ def train(args, plan_only=False):
 
 
 def weights_path(path, model):
-    suffix = {"yolo": ".pt", "rf": ".pth", "anomaly": ".npz"}[model]
+    suffix = {"yolo": ".pt", "rf": ".pth", "anomaly": ".npz", "pose8": ".pt", "pose11": ".pt", "rfpose": ".pth"}[model]
     if path is None or not path.is_file() or path.suffix.lower() != suffix:
         raise ValueError(f"请选择与架构匹配的本地 {suffix} 权重文件")
     return path.resolve()
@@ -166,6 +178,10 @@ def load_ids(args):
 
 def main():
     args = options()
+    if args.action == "train-reviewed-pose":
+        from review_pose import train_review
+        train_review(args)
+        return
     if args.action == "angle-clip":
         from angle import load_clip
 

@@ -105,6 +105,7 @@ def train(args, dataset, output, classes, evidence, split):
             measured.update(metrics(trainer.callback_metrics, {
                 "map": (map_key,), "map50": ("val/mAP_50",),
                 "recall": ("val/mAR", "val/AR_100"),
+                "keypoint_map": ("val/keypoint_map_50_95",),
             }))
             emit("metrics", values=measured)
             if patience is None or trainer.sanity_checking:
@@ -130,9 +131,18 @@ def train(args, dataset, output, classes, evidence, split):
             trainer.should_stop = True
 
     seed_everything(42, workers=True)
-    model_config = RFDETRNanoConfig(pretrain_weights=args.weights, resolution=args.size,
+    pose = args.model == "rfpose"
+    if pose:
+        from rfdetr.config import RFDETRKeypointPreviewConfig, KeypointTrainConfig
+        if args.weights:
+            raw = torch.load(args.weights,map_location="cpu",weights_only=False)
+            if not any("keypoint" in k for k in raw.get("model", {})):
+                raise ValueError("请选择 RF-DETR Keypoint Preview 关键点权重")
+            del raw
+    config_type = RFDETRKeypointPreviewConfig if pose else RFDETRNanoConfig
+    model_config = config_type(**({"num_keypoints_per_class":[2,2], "positional_encoding_size":args.size//12} if pose else {}), pretrain_weights=args.weights, resolution=args.size,
                                    num_classes=len(classes), device=args.device)
-    config = TrainConfig(dataset_dir=dataset, output_dir=destination, epochs=args.epochs,
+    config = (KeypointTrainConfig if pose else TrainConfig)(dataset_dir=dataset, output_dir=destination, epochs=args.epochs,
                          batch_size=args.batch, grad_accum_steps=1, num_workers=0, amp_dtype=None,
                          use_ema=False, multi_scale=False, scale_jitter=False, tensorboard=False,
                          progress_bar=None, checkpoint_interval=1, run_test=False,
