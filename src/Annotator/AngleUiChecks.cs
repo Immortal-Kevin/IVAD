@@ -104,10 +104,24 @@ namespace Ivad.Annotator {
     double scale=MonitorScale();
     foreach(var p in new[]{new Point(3,2),new Point(55,3),new Point(49,42),new Point(5,35)})
      MonitorClick(new Point(p.X*scale,p.Y*scale));
+    var originalRegion=monitorRegionDraft;
+    foreach(var p in new[]{new Point(2,5),new Point(54,6),new Point(50,41),new Point(5,37)})
+     MonitorClick(new Point(p.X*scale,p.Y*scale));
+    Action undo=()=>undoMonitor.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    Check(undoMonitor.IsEnabled&&monitorRegionDraft!=originalRegion,"replacement region ready for undo");
+    undo();
+    Check(monitorRegionDraft==originalRegion,"undo restores the preceding four-point region");
     drawMonitorBaseline.IsChecked=true;
+    MonitorClick(new Point(7*scale,12*scale));MonitorClick(new Point(41*scale,15*scale));
+    MonitorClick(new Point(10*scale,13*scale));
+    undo();
+    Check(monitorPoints.Count==0&&monitorBaselineDraft!=null,"in-progress undo removes only the last point");
+    undo();
+    Check(monitorBaselineDraft==null&&monitorRegionDraft==originalRegion,"undo removes only completed baseline");
     MonitorClick(new Point(7*scale,12*scale));MonitorClick(new Point(41*scale,15*scale));
     Check(applyMonitor.IsEnabled,"completed drafts can be applied");
     ApplyMonitorSetup();AwaitOperation();
+    Check(!undoMonitor.IsEnabled&&CurrentMonitorSetup().baseline!=null,"apply saves settings and clears draft undo");
     monitorFrames.SelectedIndex=1;UpdateLayout();
     scale=MonitorScale();
     MonitorClick(new Point(12*scale,20*scale));MonitorClick(new Point(39*scale,25*scale));AwaitOperation();

@@ -22,8 +22,9 @@ namespace Ivad.Annotator {
   readonly RadioButton drawMonitorRegion=new RadioButton{Content="监测范围 · 4 点"},
    drawMonitorBaseline=new RadioButton{Content="正常基线 · 2 点"},
    drawMonitorLine=new RadioButton{Content="异常角度线 · 2 点",IsChecked=true};
-  Button applyMonitor,exportMonitor,removeMonitorLine;
+  Button applyMonitor,undoMonitor,exportMonitor,removeMonitorLine;
   readonly List<double[]> monitorPoints=new List<double[]>();
+  readonly Stack<Tuple<double[][],double[][]>> monitorDraftHistory=new Stack<Tuple<double[][],double[][]>>();
   double[][] monitorRegionDraft,monitorBaselineDraft;
   Entity monitorFrame,monitorAnchor;
   string monitorVideoId;
@@ -38,6 +39,9 @@ namespace Ivad.Annotator {
      tool.Checked+=(s,e)=>{monitorPoints.Clear();DrawMonitor();};
      actions.Children.Add(tool);
     }
+    undoMonitor=ActionButton("撤销上一步绘制",UndoMonitorDrawing);
+    undoMonitor.ToolTip="移除最后点选的点，或恢复上一次的区域和基线草稿";
+    actions.Children.Add(undoMonitor);
     applyMonitor=ActionButton("应用至本视频全部图片",ApplyMonitorSetup,true);
     actions.Children.Add(applyMonitor);
     actions.Children.Add(monitorHint);
@@ -75,6 +79,17 @@ namespace Ivad.Annotator {
   }
   void ClearMonitorDraft(){
    monitorAnchor=null;monitorRegionDraft=monitorBaselineDraft=null;monitorPoints.Clear();
+   monitorDraftHistory.Clear();
+  }
+  void UndoMonitorDrawing(){
+   if(monitorPoints.Count>0)monitorPoints.RemoveAt(monitorPoints.Count-1);
+   else if(monitorDraftHistory.Count>0){
+    var previous=monitorDraftHistory.Pop();
+    monitorRegionDraft=previous.Item1;
+    monitorBaselineDraft=previous.Item2;
+    if(!MonitorHasDraft())monitorAnchor=null;
+   }
+   DrawMonitor();
   }
   void ResetMonitorProject(){
    updatingMonitor=true;
@@ -144,6 +159,7 @@ namespace Ivad.Annotator {
    if(!measuring){
     if(monitorAnchor==null)monitorAnchor=monitorFrame;
     double factor=monitorAnchor.Number("width")/width;
+    monitorDraftHistory.Push(Tuple.Create(monitorRegionDraft,monitorBaselineDraft));
     if(required==4)monitorRegionDraft=VideoAngles.Scale(points,factor);
     else monitorBaselineDraft=VideoAngles.Scale(points,factor);
     DrawMonitor();return;
@@ -185,6 +201,7 @@ namespace Ivad.Annotator {
    if(busy||applyMonitor==null)return;
    while(monitorCanvas.Children.Count>1)monitorCanvas.Children.RemoveAt(1);
    var setup=CurrentMonitorSetup();
+   undoMonitor.IsEnabled=monitorFrame!=null&&(monitorPoints.Count>0||monitorDraftHistory.Count>0);
    applyMonitor.IsEnabled=monitorFrame!=null&&MonitorHasDraft()&&monitorPoints.Count==0;
    exportMonitor.IsEnabled=monitorFrame!=null&&setup!=null&&setup.region!=null;
    if(monitorFrame==null){
