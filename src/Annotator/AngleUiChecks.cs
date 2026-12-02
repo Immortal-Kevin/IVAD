@@ -97,7 +97,7 @@ namespace Ivad.Annotator {
     bitmap.Render(this);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
     using(var file=File.Create(Path.Combine(output,"annotator-angle-wpf.png")))encoder.Save(file);
    });
-   test("monitor / drag to draw, select to undo, common category and frame navigation",()=>{
+   test("monitor / click two endpoints, select to undo, common category and frame navigation",()=>{
     Use(Packages.Import(package,Path.Combine(output,"monitor-project")));
     Navigate("角度基线");UpdateLayout();
     Check(tabs.SelectedIndex==2&&monitorFrames.Items.Count>1&&monitorImage.Source!=null,"separate video frame workspace");
@@ -118,19 +118,24 @@ namespace Ivad.Annotator {
     undo();
     Check(monitorRegionDraft==originalRegion,"undo restores the preceding four-point region");
     drawMonitorBaseline.IsChecked=true;
-    Action<double,double,double,double> drag=(x1,y1,x2,y2)=>{
-     Check(BeginMonitorStroke(new Point(x1*scale,y1*scale)),"mouse down begins a stroke");
-     PreviewMonitorStroke(new Point(x2*scale,y2*scale));
-     Check(monitorStrokePreview.Points.Count==2,"drag previews both points before release");
-     FinishMonitorStroke(new Point(x2*scale,y2*scale));
+    Action<double,double,double,double> clickLine=(x1,y1,x2,y2)=>{
+     SelectMonitorEndpoint(new Point(x1*scale,y1*scale));
+     Check(!busy&&monitorLeftEndpoint!=null&&monitorHint.Text.Contains("左端已选"),"first click displays a pending left endpoint");
+     SelectMonitorEndpoint(new Point(x2*scale,y2*scale));
+     Check(monitorLeftEndpoint==null,"second click completes the line");
     };
-    drag(7,12,41,15);
+    SelectMonitorEndpoint(new Point(7*scale,12*scale));
+    Check(monitorBaselineDraft==null,"first click does not create a baseline");
+    bool rejected=false;
+    try{SelectMonitorEndpoint(new Point(6*scale,12*scale));}catch(InvalidOperationException){rejected=true;}
+    Check(rejected&&monitorLeftEndpoint!=null&&monitorBaselineDraft==null,"invalid right endpoint leaves left endpoint pending");
+    SelectMonitorEndpoint(new Point(41*scale,15*scale));
     selectMonitorDrawing.IsChecked=true;
     PickMonitorDrawing(new Point(7*scale,12*scale));
     undo();
     Check(monitorBaselineDraft==null&&monitorRegionDraft==originalRegion,"undo removes only completed baseline");
     drawMonitorBaseline.IsChecked=true;
-    drag(41,15,7,12);
+    clickLine(7,12,41,15);
     Check(applyMonitor.IsEnabled,"completed drafts can be applied");
     ApplyMonitorSetup();AwaitOperation();
     Check(!undoMonitor.IsEnabled&&CurrentMonitorSetup().fault_id==category,"apply saves baseline and category");
@@ -138,8 +143,8 @@ namespace Ivad.Annotator {
     arrow(Key.Right);UpdateLayout();
     Check(monitorFrames.SelectedIndex==1,"right arrow advances");
     scale=MonitorScale();
-    drag(12,20,39,25);AwaitOperation();
-    drag(14,30,40,24);AwaitOperation();
+    clickLine(12,20,39,25);AwaitOperation();
+    clickLine(14,30,40,24);AwaitOperation();
     Check(monitorLines.Items.Count==2&&monitorCanvas.Children.OfType<System.Windows.Shapes.Polygon>().Any(),"both lines and the shared region visible");
     Check(VideoAngles.Lines(new Store(store.Root).Find(monitorFrame.id)).All(l=>l.fault_id==category),"baseline and scraper lines share persisted category");
     selectMonitorDrawing.IsChecked=true;PickMonitorDrawing(new Point(14*scale,30*scale));undo();AwaitOperation();
@@ -148,7 +153,7 @@ namespace Ivad.Annotator {
     Check(monitorFrames.SelectedIndex==0&&monitorFrame.Text("state")=="abnormal","previous frame preserves inherited state");
     drawMonitorLine.IsChecked=true;
     string firstFrameId=monitorFrame.id;
-    drag(12,20,39,25);
+    clickLine(12,20,39,25);
     arrow(Key.Right);AwaitOperation();
     Check(monitorFrames.SelectedIndex==1&&VideoAngles.Lines(new Store(store.Root).Find(firstFrameId)).Length==1,
      "right arrow during save waits for persistence then advances");
