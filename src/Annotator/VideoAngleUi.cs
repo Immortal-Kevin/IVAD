@@ -27,8 +27,7 @@ namespace Ivad.Annotator {
   readonly List<double[]> monitorPoints=new List<double[]>();
   readonly Stack<double[][]> monitorRegionHistory=new Stack<double[][]>(),monitorBaselineHistory=new Stack<double[][]>();
   double[][] monitorRegionDraft,monitorBaselineDraft;
-  double[] monitorStrokeStart,monitorStrokeEnd;
-  Polyline monitorStrokePreview;
+  double[] monitorLeftEndpoint;
   enum MonitorDrawing { None, Region, Baseline, Line }
   MonitorDrawing monitorSelection;
   Entity monitorFrame,monitorAnchor;
@@ -78,29 +77,22 @@ namespace Ivad.Annotator {
     Guard(()=>{
      if(selectMonitorDrawing.IsChecked==true)PickMonitorDrawing(p);
      else if(drawMonitorRegion.IsChecked==true)MonitorClick(p);
-     else if(BeginMonitorStroke(p))monitorCanvas.CaptureMouse();
+     else SelectMonitorEndpoint(p);
     });
     e.Handled=true;
    };
-   monitorCanvas.MouseMove+=(s,e)=>{if(monitorStrokeStart!=null)PreviewMonitorStroke(e.GetPosition(monitorCanvas));};
-   monitorCanvas.MouseLeftButtonUp+=(s,e)=>{
-    if(monitorStrokeStart==null)return;
-    Guard(()=>FinishMonitorStroke(e.GetPosition(monitorCanvas)));
-    e.Handled=true;
-   };
-   monitorCanvas.LostMouseCapture+=(s,e)=>{if(monitorStrokeStart!=null){CancelMonitorStroke();DrawMonitor();}};
-   monitorCanvas.KeyDown+=(s,e)=>{if(e.Key==Key.Escape){monitorPoints.Clear();CancelMonitorStroke();DrawMonitor();e.Handled=true;}};
+   monitorCanvas.KeyDown+=(s,e)=>{if(e.Key==Key.Escape){monitorPoints.Clear();monitorLeftEndpoint=null;DrawMonitor();e.Handled=true;}};
    monitorVideos.SelectionChanged+=(s,e)=>SelectMonitorVideo();
    monitorFrames.SelectionChanged+=(s,e)=>{
     if(updatingMonitor||busy||store==null)return;
-    monitorPoints.Clear();CancelMonitorStroke();monitorSelection=MonitorDrawing.None;LoadMonitorFrame();
+    monitorPoints.Clear();monitorLeftEndpoint=null;monitorSelection=MonitorDrawing.None;LoadMonitorFrame();
    };
    monitorLines.SelectionChanged+=(s,e)=>{if(!updatingMonitor){monitorSelection=monitorLines.SelectedItem==null?MonitorDrawing.None:MonitorDrawing.Line;DrawMonitor();}};
    PreviewKeyDown+=(s,e)=>{
     if(tabs.SelectedIndex!=2||tabs.Visibility!=Visibility.Visible||Keyboard.Modifiers!=ModifierKeys.None||
      monitorVideos.IsDropDownOpen||monitorFaults.IsDropDownOpen||(e.Key!=Key.Left&&e.Key!=Key.Right))return;
     e.Handled=true;
-    if(e.IsRepeat||monitorStrokeStart!=null)return;
+    if(e.IsRepeat)return;
     if(savingMonitorLine){if(e.Key==Key.Right)advanceAfterMonitorSave=true;return;}
     if(!busy)Guard(()=>NavigateMonitor(e.Key==Key.Right?1:-1));
    };
@@ -118,9 +110,9 @@ namespace Ivad.Annotator {
   }
   void ClearMonitorDraft(){
    monitorAnchor=null;monitorRegionDraft=monitorBaselineDraft=null;monitorPoints.Clear();
-   monitorRegionHistory.Clear();monitorBaselineHistory.Clear();monitorSelection=MonitorDrawing.None;CancelMonitorStroke();
+   monitorRegionHistory.Clear();monitorBaselineHistory.Clear();monitorSelection=MonitorDrawing.None;monitorLeftEndpoint=null;
   }
-  void ChangeMonitorTool(){CancelMonitorStroke();monitorSelection=MonitorDrawing.None;DrawMonitor();}
+  void ChangeMonitorTool(){monitorLeftEndpoint=null;monitorSelection=MonitorDrawing.None;DrawMonitor();}
   void UndoMonitorDrawing(){
    if(monitorSelection==MonitorDrawing.Line){DeleteMonitorLine();return;}
    bool region=monitorSelection==MonitorDrawing.Region;
@@ -221,43 +213,30 @@ namespace Ivad.Annotator {
    monitorRegionDraft=VideoAngles.Scale(points,monitorAnchor.Number("width")/width);
    DrawMonitor();
   }
-  bool BeginMonitorStroke(Point point){
-   if(monitorFrame==null)return false;
+  void SelectMonitorEndpoint(Point point){
+   if(monitorFrame==null)return;
    var pixel=MonitorPixel(point);
    double width=monitorFrame.Number("width"),height=monitorFrame.Number("height");
-   if(!Angles.ValidPoint(pixel,width,height))return false;
+   if(!Angles.ValidPoint(pixel,width,height))return;
    if(drawMonitorLine.IsChecked==true){
     var setup=CurrentMonitorSetup();
     if(setup==null||setup.region==null||setup.baseline==null||!VideoAngles.Compatible(setup,monitorFrame))
      throw new InvalidOperationException("先绘制并应用监测范围和正常基线。");
     if(setup.fault_id!=SelectedMonitorFault())throw new InvalidOperationException("请先应用新的基线 / 刮板类别。");
-    if(!VideoAngles.Contains(VideoAngles.Scale(setup.region,width/setup.width),pixel))
-     throw new InvalidOperationException("请从监测范围内开始拖画刮板线。");
+    var region=VideoAngles.Scale(setup.region,width/setup.width);
+    if(!VideoAngles.Contains(region,pixel))throw new InvalidOperationException("请点选监测范围内的端点。");
+    if(monitorLeftEndpoint!=null&&!VideoAngles.ContainsSegment(region,monitorLeftEndpoint,pixel))
+     throw new InvalidOperationException("刮板角度线须完整落在监测范围内，请重选右端。");
    }
-   monitorStrokeStart=monitorStrokeEnd=pixel;
-   DrawMonitor();
-   return true;
-  }
-  void PreviewMonitorStroke(Point point){
-   monitorStrokeEnd=MonitorPixel(point);
-   if(monitorStrokePreview!=null)UpdateStrokePreview(MonitorScale());
-  }
-  void UpdateStrokePreview(double scale){
-   monitorStrokePreview.Points=new PointCollection{
-    new Point(monitorStrokeStart[0]*scale,monitorStrokeStart[1]*scale),
-    new Point(monitorStrokeEnd[0]*scale,monitorStrokeEnd[1]*scale)
-   };
-  }
-  void CancelMonitorStroke(){
-   monitorStrokeStart=monitorStrokeEnd=null;monitorStrokePreview=null;
-   if(monitorCanvas.IsMouseCaptured)monitorCanvas.ReleaseMouseCapture();
-  }
-  void FinishMonitorStroke(Point point){
-   if(monitorStrokeStart==null)return;
-   var pixels=new[]{monitorStrokeStart,MonitorPixel(point)}.OrderBy(p=>p[0]).ToArray();
-   CancelMonitorStroke();DrawMonitor();
-   double width=monitorFrame.Number("width"),height=monitorFrame.Number("height");
-   if(!VideoAngles.Angle(pixels,width,height).HasValue)return;
+   if(monitorLeftEndpoint==null){
+    monitorLeftEndpoint=pixel;
+    DrawMonitor();
+    return;
+   }
+   var pixels=new[]{monitorLeftEndpoint,pixel};
+   if(!VideoAngles.Angle(pixels,width,height).HasValue)
+    throw new InvalidOperationException("请在左端右侧点选右端，两点至少相距 2 个原图像素。");
+   monitorLeftEndpoint=null;
    if(drawMonitorBaseline.IsChecked==true){
     if(monitorAnchor==null)monitorAnchor=monitorFrame;
     monitorBaselineHistory.Push(monitorBaselineDraft);
@@ -266,13 +245,14 @@ namespace Ivad.Annotator {
    }
    string id=monitorFrame.id,who=actor.Text;
    savingMonitorLine=true;
+   DrawMonitor();
    Run("保存刮板角度线",()=>store.AddVideoAngleLine(id,pixels[0],pixels[1],who),line=>{
     savingMonitorLine=false;monitorSelection=MonitorDrawing.Line;DrawMonitor(line.id);
     if(advanceAfterMonitorSave){advanceAfterMonitorSave=false;NavigateMonitor(1);}
    },error=>{savingMonitorLine=false;advanceAfterMonitorSave=false;});
   }
   void ApplyMonitorSetup(){
-   if(!MonitorHasDraft()||monitorFrame==null||monitorPoints.Count>0||monitorStrokeStart!=null)return;
+   if(!MonitorHasDraft()||monitorFrame==null||monitorPoints.Count>0||monitorLeftEndpoint!=null)return;
    var old=CurrentMonitorSetup();
    if(old!=null&&MessageBox.Show(this,"将把当前监测设置应用至本视频全部图片。","应用角度设置",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
    var anchor=monitorAnchor??monitorFrame;
@@ -335,9 +315,8 @@ namespace Ivad.Annotator {
    if(busy||applyMonitor==null)return;
    while(monitorCanvas.Children.Count>1)monitorCanvas.Children.RemoveAt(1);
    var setup=CurrentMonitorSetup();
-   monitorStrokePreview=null;
    undoMonitor.IsEnabled=monitorFrame!=null&&monitorSelection!=MonitorDrawing.None;
-   applyMonitor.IsEnabled=monitorFrame!=null&&MonitorHasDraft()&&monitorPoints.Count==0&&monitorStrokeStart==null;
+   applyMonitor.IsEnabled=monitorFrame!=null&&MonitorHasDraft()&&monitorPoints.Count==0&&monitorLeftEndpoint==null;
    exportMonitor.IsEnabled=monitorFrame!=null&&setup!=null&&setup.region!=null;
    if(monitorFrame==null){
     monitorLines.ItemsSource=null;monitorHint.Text="选择已抽帧的视频。";return;
@@ -384,15 +363,12 @@ namespace Ivad.Annotator {
     DrawMonitorStroke(monitorPoints,scale,brush,true);
     foreach(var point in monitorPoints)PlaceMonitorLabel("●",point,scale,brush);
    }
-   if(monitorStrokeStart!=null){
-    monitorStrokePreview=new Polyline{Stroke=Brushes.White,StrokeThickness=2,IsHitTestVisible=false};
-    monitorCanvas.Children.Add(monitorStrokePreview);
-    UpdateStrokePreview(scale);
-   }
+   if(monitorLeftEndpoint!=null)PlaceMonitorLabel("● L",monitorLeftEndpoint,scale,Brushes.White);
    string instruction=selectMonitorDrawing.IsChecked==true?"在画布上点选范围、基线或刮板线。":
     drawMonitorRegion.IsChecked==true?"沿边界依次点击四个角。":drawMonitorBaseline.IsChecked==true?
-    "按住左键拖画正常基线，松开结束。":reference.HasValue&&appliedRegion!=null?
-    "按住左键拖画刮板角度线，松开保存。":"先绘制并应用监测范围和正常基线。";
+    "左键先点正常基线左端，再点右端。":reference.HasValue&&appliedRegion!=null?
+    "左键先点刮板线左端，再点右端保存。":"先绘制并应用监测范围和正常基线。";
+   if(monitorLeftEndpoint!=null)instruction="左端已选，请左键点右端。Esc 可取消。";
    monitorHint.Text=instruction+(setup!=null&&!compatible?"\n当前图片与视频监测几何不兼容。":"")+(MonitorHasDraft()?"\n有待应用的设置。":"")+
     (reference.HasValue?"\n正常基线 "+FormatAngle(reference):"")+"\n← 上一帧 · → 保存并下一帧";
   }
