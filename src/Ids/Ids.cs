@@ -91,7 +91,7 @@ namespace Ivad.Ids {
     if(e.kind=="Revision"){Need(ids.ContainsKey(e.Text("entity_id"))&&!String.IsNullOrWhiteSpace(e.Text("actor"))&&!String.IsNullOrWhiteSpace(e.Text("utc")),"修订关联缺失");Need(e.Number("entity_revision")>=1&&e.data.ContainsKey("snapshot"),"修订快照缺失");}
    }
    Need(!d.entities.Where(e=>e.kind=="Frame").GroupBy(e=>e.Text("video_id")+"/"+e.Text("source_timestamp_100ns")).Any(g=>g.Count()>1),"重复源视频PTS帧");
-   if(includeAngles)Angles.Validate(d,ids);
+   if(includeAngles){Angles.Validate(d,ids);VideoAngles.Validate(ids);}
   }
   public static void VerifyAssets(Document d,string root){foreach(var a in d.assets){string p=SafePath(root,a.path);Need(File.Exists(p)&&new FileInfo(p).Length==a.bytes&&Codec.HashFile(p)==a.sha256,"资产哈希不符: "+a.path);}}
  }
@@ -160,19 +160,23 @@ namespace Ivad.Ids {
   }
   public void Review(string frame,string state,string review,string actor){var e=Find(frame);e.data["state"]=state;e.revision++;Revise(e,actor);var r=Add("Review",new Dictionary<string,object>{{"frame_id",frame},{"status",review},{"reviewer",actor},{"utc",DateTime.UtcNow.ToString("o")}});Revise(r,actor);Save();}
  }
- public static class Packages {
+ public static partial class Packages {
   const long Limit=20L*1024*1024*1024;
   static void Entry(ZipArchive zip,string name,byte[] bytes){var e=zip.CreateEntry(name,CompressionLevel.Optimal);using(var s=e.Open())s.Write(bytes,0,bytes.Length);}
   public static void Export(Store store,string output,Document baseline){
    Rules.Validate(store.Data);Rules.VerifyAssets(store.Data,store.Root);
    if(baseline!=null){Rules.Validate(baseline);if(baseline.project_id!=store.Data.project_id)throw new InvalidDataException("增量基线项目不同");}
+   if(baseline!=null)baseline=QueueProjection.Active(baseline);
+   ExportSnapshot(QueueProjection.Active(store.Data),output,baseline,path=>Rules.SafePath(store.Root,path));
+  }
+  static void ExportSnapshot(Document current,string output,Document baseline,Func<string,string> assetPath){
    if(File.Exists(output))throw new IOException("导出包不可覆盖，请使用新文件名");
-   if(baseline!=null)baseline=QueueProjection.Active(baseline);var current=QueueProjection.Active(store.Data);var included=current.assets.Where(a=>baseline==null||!baseline.assets.Any(b=>b.path==a.path&&b.sha256==a.sha256)).ToList();
+   var included=current.assets.Where(a=>baseline==null||!baseline.assets.Any(b=>b.path==a.path&&b.sha256==a.sha256)).ToList();
    var env=new Envelope{format="ids-package/1.0",mode=baseline==null?"full":"incremental",base_sha256=baseline==null?null:Codec.Fingerprint(baseline),target_sha256=Codec.Fingerprint(current),included_assets=included.Select(a=>a.path).ToList()};
    string temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
    try{using(var fs=new FileStream(temp,FileMode.CreateNew))using(var z=new ZipArchive(fs,ZipArchiveMode.Create)){
     Entry(z,"package.json",Encoding.UTF8.GetBytes(Codec.Json(env)));Entry(z,"document.json",Encoding.UTF8.GetBytes(Codec.Json(current)));
-    foreach(var a in included){var entry=z.CreateEntry(a.path,CompressionLevel.NoCompression);using(var source=File.OpenRead(Rules.SafePath(store.Root,a.path)))using(var dest=entry.Open())if(Work.Copy(source,dest,"导出 "+a.path,a.bytes)!=a.sha256)throw new InvalidDataException("导出期间资产发生变化");}
+    foreach(var a in included){var entry=z.CreateEntry(a.path,CompressionLevel.NoCompression);using(var source=File.OpenRead(assetPath(a.path)))using(var dest=entry.Open())if(Work.Copy(source,dest,"导出 "+a.path,a.bytes)!=a.sha256)throw new InvalidDataException("导出期间资产发生变化");}
    }Work.Check();File.Move(temp,output);}finally{if(File.Exists(temp))File.Delete(temp);}
   }
   public static Store Import(string input,string target){

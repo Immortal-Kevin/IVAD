@@ -15,7 +15,7 @@ namespace Ivad.Annotator {
   internal void OpenAngleUiFixture(string root){
    OpenProjectPath(root);
    annotationParameters.ApplyTemplate();UpdateLayout();
-   var section=Elements(annotationParameters).OfType<Expander>().FirstOrDefault(e=>Equals(e.Header,"角度基线与两点测角"));
+   var section=Elements(annotationParameters).OfType<Expander>().FirstOrDefault(e=>Equals(e.Header,"高级角度标注"));
    if(section!=null)section.IsExpanded=true;
    geometryDetails.IsExpanded=true;
    var box=Shapes().Where(e=>e.kind=="Annotation"&&e.Text("shape")=="box").OrderByDescending(e=>Angles.Measurement(e)!=null).FirstOrDefault();
@@ -95,6 +95,29 @@ namespace Ivad.Annotator {
     var bitmap=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
     bitmap.Render(this);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
     using(var file=File.Create(Path.Combine(output,"annotator-angle-wpf.png")))encoder.Save(file);
+   });
+   test("monitor / dedicated tab, video scope and multiple direct lines",()=>{
+    Use(Packages.Import(package,Path.Combine(output,"monitor-project")));
+    Navigate("角度基线");UpdateLayout();
+    Check(tabs.SelectedIndex==2&&monitorFrames.Items.Count>1&&monitorImage.Source!=null,"separate video frame workspace");
+    drawMonitorRegion.IsChecked=true;
+    double scale=MonitorScale();
+    foreach(var p in new[]{new Point(3,2),new Point(55,3),new Point(49,42),new Point(5,35)})
+     MonitorClick(new Point(p.X*scale,p.Y*scale));
+    drawMonitorBaseline.IsChecked=true;
+    MonitorClick(new Point(7*scale,12*scale));MonitorClick(new Point(41*scale,15*scale));
+    Check(applyMonitor.IsEnabled,"completed drafts can be applied");
+    ApplyMonitorSetup();AwaitOperation();
+    monitorFrames.SelectedIndex=1;UpdateLayout();
+    scale=MonitorScale();
+    MonitorClick(new Point(12*scale,20*scale));MonitorClick(new Point(39*scale,25*scale));AwaitOperation();
+    MonitorClick(new Point(14*scale,30*scale));MonitorClick(new Point(40*scale,24*scale));AwaitOperation();
+    Check(monitorLines.Items.Count==2&&monitorCanvas.Children.OfType<System.Windows.Shapes.Polygon>().Any(),"both lines and the shared region visible");
+    UpdateLayout();
+    var shot=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
+    shot.Render(this);
+    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(shot));
+    using(var file=File.Create(Path.Combine(output,"video-angle-wpf.png")))png.Save(file);
    });
    File.WriteAllText(Path.Combine(output,"angle-wpf-results.json"),Codec.Json(new{failed=failures,mode="WPF window, controls and shared pointer handlers",tests=checks}));
    Close();

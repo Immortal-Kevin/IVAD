@@ -1,5 +1,9 @@
 # 当前任务：Annotator一次性便携测试交付（已完成）
 
+## 2026-12-02 按视频简化角度标注
+
+开发版 1.1.7.0 在标注与审核下新增「角度基线」标签。按视频应用四边形监测范围和正常基线，每帧直接保存多条异常线。监测范围训练包使用填黑范围外像素的独立抽帧。见 [数据契约](ANGLE_ANNOTATION_DATA_CONTRACT.md)。
+
 ## 2026-11-24 当前开发任务
 
 角度基线及普通框两点测角已在 `feature/annotator-angle-baseline` 开发并通过本地验收。开发版 1.1.6.0 等待用户体验，发行冻结。证据、启动方式及 A01–A26 见 [实施报告](ANNOTATOR_ANGLE_BASELINE_IMPLEMENTATION_REPORT.md)。
