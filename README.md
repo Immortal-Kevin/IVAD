@@ -1,12 +1,12 @@
 # IVAD Open Trainer v0.2
 
-IVAD Open Trainer trains object detectors from full IVAD Annotator IDS 1.0 packages on Windows 11 x64. It supports YOLOv8n and RF-DETR Nano.
+IVAD Open Trainer trains object detectors from full IVAD Annotator IDS 1.0 packages on Windows 11 x64. Box detection supports YOLOv8n and RF-DETR Nano. For box and angle training, select YOLO11n-Pose, YOLOv8n-Pose, or RF-DETR Keypoint and supply the confirmed per-instance review JSON matching the IDS. These modes learn normal/skew labels and two line endpoints.
 
 ## Run
 
 1. Extract the entire portable ZIP and double-click **IVAD Open Trainer.exe**.
 2. In **IDS 选取与导入**, select a project preset and import the full Annotator `.ids` export. A successful import binds the package to this local project and displays the actual class and image counts.
-3. In **项目训练**, choose a model, device, image size, batch, epochs, and output folder. Start with CPU, 384 pixels and batch 1. Image size must be a multiple of 32.
+3. In **项目训练**, choose a model, device, image size, batch, epochs, and output folder. Start with CPU, 384 pixels and batch 1. RF-DETR Keypoint uses multiples of 24 starting at 72. The other detection and pose models use multiples of 32 starting at 64.
 4. To fine-tune, select a trusted local [YOLOv8n checkpoint](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt) or [RF-DETR Nano checkpoint](https://repo.roboflow.com/rfdetr/nano_coco/checkpoint_best_regular.pth). An empty weights field starts from random initialization. Use only checkpoints you trust, since native checkpoints can carry serialized Python objects.
 5. Click **开始训练**. **取消训练** stops the background process and may leave a partial run. The monitor uses actual framework events to show epoch, batch and metrics. **模型导出** copies a successfully completed native `last.pt` or `checkpoint_best_total.pth`. Each successful run also writes a local `result.json` with metrics, the checkpoint hash and measured parameter update.
 6. In **训练视频验证**, select the current project's generated checkpoint or a trusted local weight file. Choose a supported local video, device, input size, confidence threshold and maximum verification FPS. **保存项目预设** keeps the settings for that project. The playback preview and detection view update separately. The latest-frame queue holds at most one pending inference frame. Source FPS and measured inference FPS are reported separately.
