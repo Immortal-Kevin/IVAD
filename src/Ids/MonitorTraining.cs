@@ -34,7 +34,6 @@ namespace Ivad.Ids {
     var retained=lines.Where(l=>VideoAngles.ContainsSegment(regions[frame.id],l.points[0],l.points[1])).ToArray();
     if(retained.Length==0)frame.data.Remove(VideoAngles.LineKey);
     else frame.data[VideoAngles.LineKey]=Angles.Value(retained);
-    if(lines.Length>0&&frame.Text("state")=="normal")excludedFrames.Add(frame.id);
    }
    var rejected=new HashSet<string>();
    foreach(var box in doc.entities.Where(e=>e.kind=="Annotation"&&e.Text("deleted")!="True")){

@@ -10,11 +10,13 @@ namespace Ivad.Ids {
   public string geometry {get;set;}
   public double[][] region {get;set;}
   public double[][] baseline {get;set;}
+  public string fault_id {get;set;}
  }
 
  public sealed class FrameAngleLine {
   public string id {get;set;}
   public double[][] points {get;set;}
+  public string fault_id {get;set;}
  }
 
  public static class VideoAngles {
@@ -87,29 +89,33 @@ namespace Ivad.Ids {
      Angles.Need(entity.kind=="Video"&&setup!=null&&setup.width>0&&setup.height>0&&!String.IsNullOrWhiteSpace(setup.geometry)&&
       (setup.region!=null||setup.baseline!=null)&&(setup.region==null||ValidRegion(setup.region,setup.width,setup.height))&&
       (setup.baseline==null||Angle(setup.baseline,setup.width,setup.height).HasValue),"视频监测范围或基线无效");
+     Angles.Need(setup.fault_id==null||setup.baseline!=null&&IsFault(ids,setup.fault_id),"正常基线类别无效");
     }
     if(!entity.data.ContainsKey(LineKey))continue;
     Angles.Need(entity.kind=="Frame","异常角度线必须属于图片");
-    var reference=Setup(ids[entity.Text("video_id")]);
-    Angles.Need(reference!=null&&reference.region!=null&&reference.baseline!=null&&Compatible(reference,entity),"异常线缺少兼容的视频监测范围或正常基线");
     var lines=Lines(entity);
     var idsOnFrame=new HashSet<string>();
     foreach(var line in lines){
      Guid id;
      Angles.Need(line!=null&&Guid.TryParseExact(line.id,"D",out id)&&id!=Guid.Empty&&idsOnFrame.Add(line.id)&&
-      Angle(line.points,entity.Number("width"),entity.Number("height")).HasValue,"图片异常角度线无效");
+      Angle(line.points,entity.Number("width"),entity.Number("height")).HasValue&&
+      (line.fault_id==null||IsFault(ids,line.fault_id)),"图片刮板角度线或类别无效");
     }
    }
+  }
+  static bool IsFault(Dictionary<string,Entity> ids,string id){
+   Entity fault;
+   return ids.TryGetValue(id,out fault)&&fault.kind=="Fault";
   }
  }
 
  public sealed partial class Store {
-  public void ApplyVideoAngleSetup(string referenceFrameId,double[][] region,double[][] baseline,string actor){
+  public void ApplyVideoAngleSetup(string referenceFrameId,double[][] region,double[][] baseline,string actor,string faultId=null){
    var frame=Find(referenceFrameId);
    RequireAngleFrame(frame);
    var video=Find(frame.Text("video_id"));
    var setup=new VideoAngleSetup{width=(int)frame.Number("width"),height=(int)frame.Number("height"),
-    geometry=Angles.GeometryKey(frame),region=region,baseline=baseline};
+    geometry=Angles.GeometryKey(frame),region=region,baseline=baseline,fault_id=baseline==null?null:faultId};
    Angles.Need(!Data.entities.Any(e=>e.kind=="Frame"&&e.Text("video_id")==video.id&&e.Text("queue_deleted")!="True"&&
     !VideoAngles.Compatible(setup,e)),"此视频含画面几何不一致的抽帧，无法安全应用至全部图片");
    AngleCommit(new Dictionary<string,Entity>(),actor,touch=>{
@@ -117,12 +123,24 @@ namespace Ivad.Ids {
     video.data[VideoAngles.SetupKey]=Angles.Value(setup);
    });
   }
+  public void RemoveVideoAngleDrawing(string videoId,bool region,string actor){
+   var video=Find(videoId);
+   var setup=VideoAngles.Setup(video);
+   Angles.Need(video.kind=="Video"&&setup!=null&&(region?setup.region:setup.baseline)!=null,"请选择要撤销的视频绘制");
+   if(region)setup.region=null;
+   else{setup.baseline=null;setup.fault_id=null;}
+   AngleCommit(new Dictionary<string,Entity>(),actor,touch=>{
+    touch(video);
+    if(setup.region==null&&setup.baseline==null)video.data.Remove(VideoAngles.SetupKey);
+    else video.data[VideoAngles.SetupKey]=Angles.Value(setup);
+   });
+  }
   public FrameAngleLine AddVideoAngleLine(string frameId,double[] left,double[] right,string actor){
    var frame=Find(frameId);
    RequireAngleFrame(frame);
    var setup=VideoAngles.Setup(Find(frame.Text("video_id")));
    Angles.Need(setup!=null&&setup.region!=null&&setup.baseline!=null&&VideoAngles.Compatible(setup,frame),"请先应用监测范围和正常基线");
-   var line=new FrameAngleLine{id=Guid.NewGuid().ToString("D"),points=new[]{left,right}};
+   var line=new FrameAngleLine{id=Guid.NewGuid().ToString("D"),points=new[]{left,right},fault_id=setup.fault_id};
    var region=VideoAngles.Scale(setup.region,frame.Number("width")/setup.width);
    Angles.Need(VideoAngles.Angle(line.points,frame.Number("width"),frame.Number("height")).HasValue&&
     VideoAngles.ContainsSegment(region,left,right),"请在监测范围内按左、右顺序标注相距至少 2 像素的端点");

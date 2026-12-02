@@ -27,13 +27,14 @@ partial class Tests {
    string before=Codec.HashFile(store.Manifest);
    Reject(()=>store.ApplyVideoAngleSetup(frames[0].id,crossed,baseline,actor));
    Assert(Codec.HashFile(store.Manifest)==before,"invalid setup rolls back");
-   store.ApplyVideoAngleSetup(frames[0].id,region,baseline,actor);
+   store.ApplyVideoAngleSetup(frames[0].id,region,baseline,actor,fault);
    var settings=VideoAngles.Setup(store.Find(videoId));
    Assert(frames.All(f=>VideoAngles.Compatible(settings,f)),"all video frames share setup");
    Assert(VideoAngles.Setup(otherVideo)==null,"other source unaffected");
    var first=store.AddVideoAngleLine(frames[0].id,new[]{8.0,19},new[]{39.0,24},actor);
    var second=store.AddVideoAngleLine(frames[0].id,new[]{8.0,27},new[]{40.0,22},actor);
    Assert(first.id!=second.id&&VideoAngles.Lines(frames[1]).Length==0,"frame isolation and independent IDs");
+   Assert(settings.fault_id==fault&&first.fault_id==fault&&second.fault_id==fault,"same class on reference line and scraper lines");
    var angle=VideoAngles.Angle(first.points,64,48).Value;
    var translated=VideoAngles.Angle(first.points.Select(p=>new[]{p[0],p[1]-10}).ToArray(),64,48).Value;
    Assert(Math.Abs(angle-translated)<1e-10&&Angles.Delta(angle,VideoAngles.Angle(baseline,64,48).Value)>0,"signed delta is invariant to vertical translation");
@@ -46,6 +47,11 @@ partial class Tests {
    Assert(VideoAngles.Lines(restored.Find(frames[0].id)).Select(l=>l.id).SequenceEqual(new[]{first.id,second.id}),"IDS keeps frame line IDs");
    restored.RemoveVideoAngleLine(frames[0].id,second.id,actor);
    Assert(VideoAngles.Lines(restored.Find(frames[0].id)).Single().id==first.id,"delete only specified line");
+   restored.RemoveVideoAngleDrawing(videoId,false,actor);
+   var afterRemoval=new Store(restored.Root);
+   var remaining=VideoAngles.Setup(afterRemoval.Find(videoId));
+   Assert(remaining.region!=null&&remaining.baseline==null&&remaining.fault_id==null&&VideoAngles.Lines(afterRemoval.Find(frames[0].id)).Single().fault_id==fault,
+    "removing the selected reference retains the region and classified scraper line");
 
    string training=Path.Combine(root,"monitor-training.ids.zip");
    string oldImage=frames[0].Text("asset_path");
