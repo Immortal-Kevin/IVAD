@@ -15,7 +15,7 @@ from time import monotonic, sleep
 from events import emit
 
 
-def jpeg(path, frame, boxes=None, names=None, timestamp=0.0, anomaly=None):
+def jpeg(path, frame, boxes=None, names=None, timestamp=0.0, anomaly=None, captions=None):
     import cv2
     from PIL import Image, ImageDraw, ImageFont
 
@@ -32,13 +32,39 @@ def jpeg(path, frame, boxes=None, names=None, timestamp=0.0, anomaly=None):
             score, threshold = anomaly
             draw.rectangle((6, 32, 310, 57), fill="#13283e")
             draw.text((12, 34), f"异常分数 {score:.4f} / 阈值 {threshold:.4f}", fill="white", font=font)
-        for bounds, ident, score in boxes:
+        alarms = []
+        for idx,detection in enumerate(boxes):
+            bounds, ident, score = detection[:3]
+            if len(detection) == 4:
+                endpoints = [(round(x * scale), round(y * scale)) for x,y,conf in detection[3] if conf >= 0.5]
+                if len(endpoints) == 2:
+                    draw.line(endpoints, fill="#ffcd38", width=3)
+                    for x,y in endpoints:
+                        draw.ellipse((x-3,y-3,x+3,y+3),fill="#ffcd38")
             x1, y1, x2, y2 = (round(value * scale) for value in bounds)
             label = f"{names.get(ident, str(ident))}  " + (f"{score:.4f}" if anomaly else f"{score:.1%}")
+            state = captions.get(idx) if captions else None
+            if state and state.active:
+                alarms.append(((x1,y1,x2,y2),score,state))
+                continue
+            if state:
+                label += f"  {state.angle:.1f}°"
+                if state.duration is not None:
+                    label += f"  {state.duration:.2f}s 待确认"
             draw.rectangle((x1, y1, x2, y2), outline="#55e9bf", width=3)
             x, y = max(x1, 0), max(y1 - 24, 0)
             draw.rectangle((x, y, x + int(draw.textlength(label, font=font)) + 10, y + 23), fill="#13283e")
             draw.text((x + 5, y + 1), label, fill="white", font=font)
+        for bounds,score,state in alarms:
+            x1,y1,x2,y2=bounds
+            color="#ff5656"
+            draw.rectangle(bounds,outline=color,width=3)
+            label=f"拉斜/拉偏报警  置信度 {score:.1%}  持续 {state.duration:.2f} 秒  {state.angle:.1f}°"
+            width=int(draw.textlength(label,font=font))+12
+            x=max(0,min(x1,image.width-width))
+            y=max(0,min(y1-26 if y1>=26 else y1,image.height-26))
+            draw.rectangle((x,y,x+width,y+25),fill="#230909")
+            draw.text((x+5,y+1),label,fill=color,font=font)
     temp = path.with_suffix(".tmp")
     image.save(temp, "JPEG", quality=82)
     try:
@@ -70,10 +96,39 @@ def verify(args):
         emit("stage", value="正在加载检测权重")
         try:
             args.weights = weights_path(args.weights, args.model)
-            names, predict = importlib.import_module(args.model).predictor(args)
+            names, predict = importlib.import_module("yolo" if args.model == "pose11" else args.model).predictor(args)
         except Exception as error:
             raise RuntimeError(f"权重加载失败：{error}") from error
-        stream(args, cap, first, info["source_fps"], names, predict)
+        if args.skew_alarm:
+            import cv2
+            from skew_alarm import baseline, SkewAlarm
+            if args.model != "pose11" or not ({"skew","拉偏/拉斜"} & set(names.values())):
+                raise ValueError("逐根报警需要 YOLO11n-Pose 正常／拉斜权重")
+            alarm = SkewAlarm(baseline(args))
+            fps = info["source_fps"]
+            count = detections = 0
+            frame = first
+            begun = monotonic()
+            emit("stage",value="逐帧验证 · 5° 持续 0.25 秒")
+            while frame is not None and not stopped(args):
+                pos = cap.get(cv2.CAP_PROP_POS_MSEC)/1000
+                ts = pos if math.isfinite(pos) and pos >= 0 else None
+                if args.seconds and count/fps >= args.seconds: break
+                boxes = predict(frame)
+                labels = alarm.update(boxes,names,ts)
+                detections += len(boxes)
+                count += 1
+                if args.preview:
+                    jpeg(args.preview/"source.jpg",frame)
+                    jpeg(args.preview/"detected.jpg",frame,boxes,names,ts or 0,captions=labels)
+                stats=dict(source_fps=fps,limit=fps,actual_fps=count/max(.001,monotonic()-begun),
+                           processed=count,decoded=count,detections=detections,timestamp=ts,alarms=alarm.total)
+                emit("video",**stats)
+                ok,frame = cap.read()
+                if not ok: break
+            if count: emit("video_result",**stats)
+        else:
+            stream(args, cap, first, info["source_fps"], names, predict)
 
 
 def probe(args):
@@ -290,7 +345,7 @@ def stream(args, cap, first, fps, names, predict):
             boxes, view = predict(frame), frame
         processed += 1
         detections += len(boxes)
-        class_counts.update(ident for _, ident, _ in boxes)
+        class_counts.update(detection[1] for detection in boxes)
         last_timestamp = timestamp
         if args.preview:
             jpeg(args.preview / "detected.jpg", view, boxes, names, timestamp, anomaly)

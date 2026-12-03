@@ -17,6 +17,12 @@ Python and the CPU training dependencies are in the ZIP. Windows 11 supplies .NE
 
 IDS is opened read-only. The trainer verifies the manifest checksum, asset list, asset checksums, image dimensions, annotation references and bounds. It uses confirmed normal frames as negatives and confirmed abnormal frames with active targets as positives. Detection boxes use the source coordinates, and polygons use their bounding rectangles. Stable fault IDs are recorded with the class list in each run. Automatic splitting holds out temporal groups within reliably ordered source videos and leaves a gap around each holdout. Each run records its assignments, exclusions and actual image lists in `split-manifest.json`. If no positive group can be held out, the trainer saves the final checkpoint without validation mAP. Held-out normals can still be evaluated for false alarms. Same-source holdouts are useful for checking a run. Use separate capture sessions to assess generalization. Incremental packages are pending. The import error reports the missing base fingerprint and directs you to an Annotator full export.
 
+## Field video verification
+
+Open **现场视频验证**, enter a direct RTSP(S), RTMP(S), or HTTP(S) video URL, and select a two-endpoint YOLO11n-Pose checkpoint. HTTP streams can carry HLS or multipart MJPEG. The URL is scoped to this connection. To calibrate, leave the baseline empty, preview the source, stop, and click the left and right ends of a normal scraper. Reconnect to enable alarms. A skew-class detection with both endpoint confidences at least 0.5 must reach 5° relative to the baseline on the same tracked scraper for 0.25 seconds. Missing frames or missing source timestamps reset continuity. Raw multipart JPEG supports preview and recording only. Enable MP4 recording to collect clean clips for annotation and IDS export.
+
+For a local video, enable **逐帧报警** on the video verification page. Use a matching IDS baseline or enter the camera's normal image-plane angle. Alarm mode analyzes every decoded frame.
+
 ## Train, validation and test
 
 Choose the source videos on the IDS page, then choose the mode on the training page. The trainer records three disjoint temporal holdouts in `split-manifest.json` before fitting. Box detection trains YOLOv8n or RF-DETR on Train. Use the video page to evaluate Val while tuning, then evaluate Test after the checkpoint and confidence threshold are fixed. A holdout without positive annotations can report false positives but cannot report mAP or recall.

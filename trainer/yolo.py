@@ -18,8 +18,22 @@ def detector(path):
     return model
 
 
+def pose_model(args):
+    from ultralytics import YOLO
+
+    architecture = "yolo11n-pose" if args.model == "pose11" else "yolov8n-pose"
+    reference = YOLO(architecture + ".yaml")
+    model = YOLO(str(args.weights)) if args.weights else reference
+    if model.task != "pose" or any(model.model.yaml.get(k) != reference.model.yaml.get(k) for k in ("scale", "backbone", "head")):
+        raise ValueError(f"请选择 {architecture} 的关键点权重")
+    return model
+
+
 def predictor(args):
-    model = detector(args.weights)
+    pose = args.model == "pose11"
+    model = pose_model(args) if pose else detector(args.weights)
+    if pose and list(model.model.kpt_shape) != [2,3]:
+        raise ValueError("请选择具有两个角度端点的 YOLO11n-Pose 权重")
     device = {"cpu": "cpu", "cuda": "0", "xpu": "xpu:0"}[args.device]
 
     def predict(frame):
@@ -28,7 +42,11 @@ def predictor(args):
         if actual.type != args.device:
             raise RuntimeError(f"YOLOv8 选择了 {actual}，请求设备为 {args.device}")
         data = result.boxes
-        return list(zip(data.xyxy.cpu().tolist(), data.cls.int().cpu().tolist(), data.conf.cpu().tolist()))
+        boxes = list(zip(data.xyxy.cpu().tolist(), data.cls.int().cpu().tolist(), data.conf.cpu().tolist()))
+        if pose:
+            return [(bounds, ident, score, points) for (bounds, ident, score), points
+                    in zip(boxes, result.keypoints.data.cpu().tolist())]
+        return boxes
 
     return model.names, predict
 
@@ -108,11 +126,7 @@ def train(args, dataset, output, classes, evidence, split):
         emit("metrics", values=measured)
 
     if pose:
-        architecture = "yolo11n-pose" if args.model == "pose11" else "yolov8n-pose"
-        reference = YOLO(architecture + ".yaml")
-        model = YOLO(str(args.weights)) if args.weights else reference
-        if model.task != "pose" or any(model.model.yaml.get(k) != reference.model.yaml.get(k) for k in ("scale", "backbone", "head")):
-            raise ValueError(f"请选择 {architecture} 的关键点权重")
+        model = pose_model(args)
     else:
         model = detector(args.weights) if args.weights else YOLO("yolov8n.yaml")
     model.add_callback("on_train_start", begin)

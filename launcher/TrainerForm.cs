@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 internal sealed partial class TrainerForm : Form
 {
-    private static readonly string[] PageNames = { "IDS 选取与导入", "项目训练", "训练视频验证" };
+    private static readonly string[] PageNames = { "IDS 选取与导入", "项目训练", "训练视频验证", "现场视频验证" };
     private static readonly string[] Models = { "yolo", "rf", "anomaly", "pose11", "pose8", "rfpose" };
     private static readonly string[] Devices = { "cpu", "xpu", "cuda" };
     private static readonly string[] ModelLabels = { "有框目标检测 · YOLOv8n", "有框目标检测 · RF-DETR Nano", "正常样本异常检测", "框与角度 · YOLO11n-Pose", "框与角度 · YOLOv8n-Pose", "框与角度 · RF-DETR Keypoint" };
@@ -23,8 +23,8 @@ internal sealed partial class TrainerForm : Form
     private readonly WorkerJob verifier;
     private readonly Panel pages = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
     private readonly Label context = Views.Single("");
-    private readonly Control[] screens = new Control[3];
-    private readonly Button[] nav = new Button[3];
+    private readonly Control[] screens = new Control[PageNames.Length];
+    private readonly Button[] nav = new Button[PageNames.Length];
     private readonly Label importState = Views.Single("请选择完整 IDS 包");
     private readonly Label importSummary = Views.Single("");
     private readonly Label importDetail = Views.Single("");
@@ -56,7 +56,7 @@ internal sealed partial class TrainerForm : Form
         importer = new WorkerJob(this);
         trainer = new WorkerJob(this);
         verifier = new WorkerJob(this);
-        Text = "IVAD Open Trainer v0.2.10";
+        Text = "IVAD Open Trainer v0.2.11";
         Font = Views.UiFont(10);
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.Manual;
@@ -88,6 +88,7 @@ internal sealed partial class TrainerForm : Form
         screens[0] = ImportPage();
         screens[1] = TrainingPage();
         screens[2] = VideoPage();
+        screens[3] = FieldPage();
         foreach (var screen in screens) pages.Controls.Add(screen);
         LoadProject();
         Navigate(0);
@@ -165,7 +166,7 @@ internal sealed partial class TrainerForm : Form
             nav[i] = button;
         }
         Views.Row(grid, new Panel(), -1);
-        var bottom = Views.Text("本地工作区   ·   v0.2.10", 9);
+        var bottom = Views.Text("本地工作区   ·   v0.2.11", 9);
         bottom.ForeColor = subtitle.ForeColor;
         bottom.Margin = Views.Pads(7, 0, 0, 0);
         Views.Row(grid, bottom, 24);
@@ -526,6 +527,7 @@ internal sealed partial class TrainerForm : Form
         StoreProject();
         SaveWorkspace(importState);
         foreach (var job in new[] { importer, trainer, verifier }) Stop(job, importState, true);
+        Stop(fieldJob, fieldStatus, true);
         previewTimer.Stop();
         ClearPreviews();
         previewTimer.Dispose();

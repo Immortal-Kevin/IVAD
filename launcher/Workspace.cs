@@ -114,10 +114,11 @@ internal sealed class WorkerJob
     internal WorkerJob(Control owner) { this.owner = owner; }
 
     internal void Start(string[] args, Action<string> log, Action<Dictionary<string, object>> message,
-                        Action<int, bool> complete, string gracefulStop = null)
+                        Action<int, bool> complete, string gracefulStop = null, string fieldStream = null)
     {
         if (Active) throw new InvalidOperationException("当前任务仍在运行");
         var child = new Process { StartInfo = Worker.StartInfo(args) };
+        if (fieldStream != null) child.StartInfo.EnvironmentVariables["IVAD_FIELD_STREAM"] = fieldStream;
         cancelled = false;
         stopSignal = gracefulStop;
         child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs line) {

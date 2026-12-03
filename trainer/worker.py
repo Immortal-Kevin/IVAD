@@ -19,7 +19,10 @@ from events import emit
 
 def options():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["train-reviewed-pose", "inspect", "plan", "train", "video", "probe-video", "evaluate", "angle-clip"])
+    parser.add_argument("action", choices=["field-video","train-reviewed-pose", "inspect", "plan", "train", "video", "probe-video", "evaluate", "angle-clip"])
+    parser.add_argument("--skew-alarm", action="store_true")
+    parser.add_argument("--baseline",type=float)
+    parser.add_argument("--record-dir",type=Path)
     parser.add_argument("--review", type=Path)
     parser.add_argument("--ids", type=Path)
     parser.add_argument("--model", choices=["yolo", "rf", "anomaly", "pose8", "pose11", "rfpose"], default="yolo")
@@ -178,6 +181,10 @@ def load_ids(args):
 
 def main():
     args = options()
+    if args.action == "field-video":
+        from field_video import verify_stream
+        verify_stream(args)
+        return
     if args.action == "train-reviewed-pose":
         from review_pose import train_review
         train_review(args)
