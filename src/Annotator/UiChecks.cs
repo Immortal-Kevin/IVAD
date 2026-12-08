@@ -26,7 +26,19 @@ namespace Ivad.Annotator {
    test("controls/load-isolated-fixture",()=>{Use(Packages.Import(package,Path.Combine(output,"project")));Navigate("标注与审核");Check(frame!=null,"fixture has frames");Check(context.Text.Contains("项目：")&&context.Text.Contains("设备：")&&context.Text.Contains("摄像头："),"read only context");});
    test("controls/two-stages-and-utility-navigation",()=>{Check(tabs.Items.Count==3&&((TabItem)tabs.Items[2]).Header.ToString()=="角度基线"&&((TabItem)tabs.Items[0]).Header.ToString()=="视频与抽帧"&&((TabItem)tabs.Items[1]).Header.ToString()=="标注与审核","exact three stage headers");Navigate("项目");Check(projectPage.Visibility==Visibility.Visible&&tabs.Visibility==Visibility.Collapsed,"project utility page");Navigate("IDS");Check(idsPage.Visibility==Visibility.Visible&&projectPage.Visibility==Visibility.Collapsed,"IDS utility page");Navigate("标注与审核");Check(tabs.Visibility==Visibility.Visible&&tabs.SelectedIndex==1,"return to annotation");});
    test("controls/stage-field-isolation",()=>{Check(Within(rangeStart,videoParameters)&&Within(rangeEnd,videoParameters)&&Within(interval,videoParameters)&&Within(videos,videoParameters),"video-only parameters");Check(Within(actor,annotationParameters)&&Within(state,annotationParameters)&&Within(faults,annotationParameters)&&!Within(review,videoParameters),"annotation-only parameters");Check(!Within(masterRoot,tabs)&&!Within(cameras,tabs),"project settings outside main tabs");});
-   test("controls/themed-editable-combo-keeps-text-entry",()=>{Navigate("项目");var content=(FrameworkElement)Content;content.Measure(new Size(1500,850));content.Arrange(new Rect(0,0,1500,850));content.UpdateLayout();string old=siteName.Text;var edit=(TextBox)siteName.Template.FindName("PART_EditableTextBox",siteName);Check(edit!=null&&edit.Visibility==Visibility.Visible,"editable combo template part");edit.Text="临时界面输入";Check(siteName.Text=="临时界面输入","editable text propagated to combo");siteName.Text=old;Navigate("标注与审核");});
+   test("controls/project-name-combos-accept-new-text",()=>{
+    Navigate("项目");var content=(FrameworkElement)Content;content.Measure(new Size(1500,850));
+    content.Arrange(new Rect(0,0,1500,850));content.UpdateLayout();
+    foreach(var field in new[]{siteName,equipmentName,cameraName}){
+     string old=field.Text;
+     var edit=(TextBox)field.Template.FindName("PART_EditableTextBox",field);
+     Check(edit!=null&&edit.Visibility==Visibility.Visible&&!edit.IsReadOnly,"editable project name");
+     edit.SelectAll();edit.SelectedText="新建界面输入";
+     Check(field.Text=="新建界面输入","new name propagated to combo");
+     field.Text=old;
+    }
+    Navigate("标注与审核");
+   });
    test("controls/previous-next-boundaries",()=>{frames.SelectedIndex=0;string first=frame.id;NavigateFrame(-1);Check(frame.id==first,"first boundary");NavigateFrame(1);Check(frames.SelectedIndex==1,"next button");NavigateFrame(-1);Check(frame.id==first,"previous button");});
    test("controls/video-list-and-preview-source-separation",()=>{Navigate("视频与抽帧");Check(videoFrames.Items.Count>0&&videoStill.Source!=null,"extracted frame preview");Check(player.Source==null&&player.Visibility==Visibility.Collapsed,"no autoplay or open file");var expected=(Choice)videoFrames.Items[1];videoFrames.SelectedIndex=1;Check(frame.id==expected.Id,"video selection syncs annotation frame");Navigate("标注与审核");Check(frame.id==expected.Id&&player.Source==null,"stage switch keeps selection and closes player");});
    test("controls/review-save-next-preserve-fault-and-tool",()=>{

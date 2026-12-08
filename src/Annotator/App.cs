@@ -24,7 +24,12 @@ namespace Ivad.Annotator {
   Store store;Entity frame;string selected;RangeFrameList frames=new RangeFrameList();ListBox geometries=new ListBox{Height=95};
   ComboBox cameras=new ComboBox(),videos=new ComboBox(),faults=new ComboBox(),shape=new ComboBox(),state=new ComboBox(),review=new ComboBox();
   TextBox projectName=Text("新项目"),masterRoot=Text(""),faultName=Text("异常"),actor=Text("本地审核员"),interval=Text("1"),rangeStart=Text("0"),rangeEnd=Text(""),limit=Text("500");
-  ComboBox siteName=new ComboBox{IsEditable=true,Text="厂区"},equipmentName=new ComboBox{IsEditable=true,Text="设备"},cameraName=new ComboBox{IsEditable=true,Text="摄像头"},detectedFolders=new ComboBox();
+  ComboBox siteName=ProjectNameField("厂区"),equipmentName=ProjectNameField("设备"),cameraName=ProjectNameField("摄像头"),detectedFolders=new ComboBox();
+  static ComboBox ProjectNameField(string initialName){
+   // Keep WPF's native editable control template for keyboard and IME input.
+   return new ComboBox{Style=null,IsEditable=true,IsTextSearchEnabled=false,
+    Text=initialName,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center};
+  }
   List<ProjectFolder> folders=new List<ProjectFolder>();
   TextBlock context=new TextBlock{Text="请选择项目与图片",TextWrapping=TextWrapping.Wrap},extractionState=new TextBlock{Text="等待抽帧",TextWrapping=TextWrapping.Wrap},extractionCount=new TextBlock{Text="0 / —"},reviewLabel;
   ProgressBar extractionBar=new ProgressBar{Height=14,Minimum=0,Maximum=1};
