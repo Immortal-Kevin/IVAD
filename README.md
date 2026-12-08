@@ -15,6 +15,12 @@ Project bindings and presets are stored in `%LOCALAPPDATA%\IVAD Open Trainer\pro
 
 Python and the CPU training dependencies are in the ZIP. Windows 11 supplies .NET Framework for the launcher. Microsoft C++ runtime libraries used by native wheels are an OS prerequisite. If they are missing, install the [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). The ZIP contains no pretrained checkpoints. The small `examples/synthetic.ids` fixture contains only generated images and local demonstration labels.
 
+### Missing DLL or a feature fails on another PC
+
+Extract the entire ZIP and double-click `Check-Compatibility.cmd` in the extracted folder. The checker works independently of the Trainer window. It checks Windows, .NET Framework, Media Foundation DLLs, packaged CPU imports, and runs a small tensor operation on each installed CUDA or Intel XPU runtime. Optional runtimes that have not been installed are reported as `SKIP`.
+
+Follow the official Microsoft or GPU vendor link printed for the failed check. Install or repair the required runtime or driver, restart Windows if the installer requests it, and rerun the checker. Re-extract the ZIP if a packaged file is missing. For a video that still fails with Media Foundation present, test that exact format on the target PC. The diagnostic does not download or install software.
+
 IDS is opened read-only. The trainer verifies the manifest checksum, asset list, asset checksums, image dimensions, annotation references and bounds. It uses confirmed normal frames as negatives and confirmed abnormal frames with active targets as positives. Detection boxes use the source coordinates, and polygons use their bounding rectangles. Stable fault IDs are recorded with the class list in each run. Automatic splitting holds out temporal groups within reliably ordered source videos and leaves a gap around each holdout. Each run records its assignments, exclusions and actual image lists in `split-manifest.json`. If no positive group can be held out, the trainer saves the final checkpoint without validation mAP. Held-out normals can still be evaluated for false alarms. Same-source holdouts are useful for checking a run. Use separate capture sessions to assess generalization. Incremental packages are pending. The import error reports the missing base fingerprint and directs you to an Annotator full export.
 
 ## Field video verification
