@@ -1,6 +1,7 @@
 """Local Media Foundation playback and bounded detection sampling."""
 
 import importlib
+import json
 import math
 import os
 import shutil
@@ -101,21 +102,31 @@ def verify(args):
             raise RuntimeError(f"权重加载失败：{error}") from error
         if args.skew_alarm:
             import cv2
-            from skew_alarm import baseline, SkewAlarm
-            if args.model != "pose11" or not ({"skew","拉偏/拉斜"} & set(names.values())):
-                raise ValueError("逐根报警需要 YOLO11n-Pose 正常／拉斜权重")
-            alarm = SkewAlarm(baseline(args))
+            from skew_alarm import ALARM_CLASSES, baseline, display_label, SkewAlarm
+            if args.model != "pose11" or not ALARM_CLASSES.intersection(names.values()):
+                raise ValueError("逐根报警需要 YOLO11n-Pose 刮板端点或正常／拉斜权重")
+            alarm = SkewAlarm(baseline(args), args.alarm_angle, args.alarm_duration)
             fps = info["source_fps"]
             count = detections = 0
             frame = first
             begun = monotonic()
-            emit("stage",value="逐帧验证 · 5° 持续 0.25 秒")
+            if args.alarm_log:
+                args.alarm_log.parent.mkdir(parents=True, exist_ok=True)
+            emit("stage", value=f"逐帧验证 · 基线 {alarm.reference:.2f}° · >{alarm.angle_threshold:g}° 持续超过 {alarm.duration_threshold:.2f} 秒")
             while frame is not None and not stopped(args):
                 pos = cap.get(cv2.CAP_PROP_POS_MSEC)/1000
                 ts = pos if math.isfinite(pos) and pos >= 0 else None
                 if args.seconds and count/fps >= args.seconds: break
                 boxes = predict(frame)
                 labels = alarm.update(boxes,names,ts)
+                selected = display_label(labels)
+                for label in labels.values():
+                    if label.new_alarm:
+                        record = dict(video=str(args.video), timestamp=ts, angle=label.angle, duration=label.duration)
+                        if args.alarm_log:
+                            with args.alarm_log.open("a", encoding="utf-8") as log:
+                                log.write(json.dumps(record) + "\n")
+                        emit("skew_alarm", **record, log=str(args.alarm_log) if args.alarm_log else None)
                 detections += len(boxes)
                 count += 1
                 if args.preview:
@@ -123,6 +134,8 @@ def verify(args):
                     jpeg(args.preview/"detected.jpg",frame,boxes,names,ts or 0,captions=labels)
                 stats=dict(source_fps=fps,limit=fps,actual_fps=count/max(.001,monotonic()-begun),
                            processed=count,decoded=count,detections=detections,timestamp=ts,alarms=alarm.total)
+                stats["scraper_status"] = dict(angle=selected.angle, abnormal=selected.over_limit,
+                    duration=selected.duration) if selected else {}
                 emit("video",**stats)
                 ok,frame = cap.read()
                 if not ok: break

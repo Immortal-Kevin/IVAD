@@ -33,6 +33,9 @@ public sealed class ProjectSettings
     public decimal VideoSize { get; set; }
     public decimal Confidence { get; set; }
     public decimal SampleRate { get; set; }
+    public decimal AlarmAngle { get; set; }
+    public decimal AlarmDuration { get; set; }
+    public bool? UseModelBaseline { get; set; }
     public bool LocalVideoWeights { get; set; }
 }
 

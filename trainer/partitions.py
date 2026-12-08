@@ -15,7 +15,7 @@ def asset_key(path):
     return path.rsplit("/", 1)[-1].split(".", 1)[0]
 
 
-def stratify_frames_legacy(plan, assignment, test_only):
+def stratify_frames_legacy(plan, assignment, test_only, *, deduplicate_only=False):
     """Reuse the event planner's holdout sizes, then sample unique detector images by class."""
     targets = {side: sum(row["video"] not in test_only for row in plan[side]) for side in ("valid", "test")}
     # Integer round-half-up of count / 5 (remainders 3 and 4 round up).
@@ -45,6 +45,10 @@ def stratify_frames_legacy(plan, assignment, test_only):
     automatic = []
     for pair in images.values():
         (selected["test"] if pair[0].video in test_only else automatic).append(pair)
+    if deduplicate_only:
+        selected["train"].extend(automatic)
+        return ({side: [row for _, row in pairs] for side, pairs in selected.items()},
+                {side: [frame for frame, _ in pairs] for side, pairs in selected.items()}, {})
     positive = [pair for pair in automatic if pair[0].boxes]
     normal = [pair for pair in automatic if pair[0].state == "normal" and not pair[0].boxes]
     rng = Random(SEED)
@@ -90,11 +94,17 @@ def stratify_frames_legacy(plan, assignment, test_only):
             {side: [frame for frame, _ in pairs] for side, pairs in selected.items()}, report)
 
 
-def source_holdouts(pools, video, allow_reuse):
+def source_holdouts(pools, video, allow_reuse, *, endpoints=False):
     sides = ("valid", "test")
     targets = {s: len(pools[s]) for s in sides}
     quotas = {s: (n + 2) // 5 for s, n in targets.items()}
     combined = sorted((pair for rows in pools.values() for pair in rows), key=lambda p: p[0].id)
+    if endpoints:
+        # Every eligible endpoint image is a positive training example. Reserve
+        # two disjoint holdouts of one fifth each, keeping at least one train frame.
+        count = min((len(combined) + 2) // 5, (len(combined) - 1) // 2)
+        targets = dict.fromkeys(sides, count)
+        quotas = targets.copy()
     positive = [p for p in combined if p[0].boxes]
     normal = [p for p in combined if p[0].state == "normal" and not p[0].boxes]
     rng = Random(f"{SEED}:{video}")
@@ -109,7 +119,7 @@ def source_holdouts(pools, video, allow_reuse):
             covered.update(classes)
         else:
             spare_positive.append(pair)
-    reserve = max(0, (len(positive) + 1) // 2 - len(keep_positive))
+    reserve = 0 if endpoints else max(0, (len(positive) + 1) // 2 - len(keep_positive))
     keep_positive.extend(spare_positive[:reserve])
     positive = iter(spare_positive[reserve:])
     holdouts = {side: [] for side in sides}
@@ -145,9 +155,9 @@ def source_holdouts(pools, video, allow_reuse):
     return keep_positive + list(positive) + keep_normal + list(normal), holdouts, report
 
 
-def stratify_frames(plan, assignment, test_only, allow_reuse):
+def stratify_frames(plan, assignment, test_only, allow_reuse, *, endpoints=False):
     # The previous stratifier determines the existing frame counts for each source and holdout.
-    plan, assignment, _ = stratify_frames_legacy(plan, assignment, test_only)
+    plan, assignment, _ = stratify_frames_legacy(plan, assignment, test_only, deduplicate_only=endpoints)
     grouped = defaultdict(lambda: {s: [] for s in SIDES})
     selected = {s: [] for s in plan}
     selected["embargo"] = list(zip(assignment["embargo"], plan["embargo"]))
@@ -160,7 +170,7 @@ def stratify_frames(plan, assignment, test_only, allow_reuse):
                 grouped[frame.video][side].append(pair)
     per_source = {}
     for video, pools in sorted(grouped.items()):
-        train, holdouts, report = source_holdouts(pools, video, allow_reuse)
+        train, holdouts, report = source_holdouts(pools, video, allow_reuse and not endpoints, endpoints=endpoints)
         selected["train"].extend(train)
         for side, rows in holdouts.items():
             selected[side].extend(rows)
@@ -298,7 +308,7 @@ def check_source_overlap(plan, timelines):
                     raise ValueError(f"同源视频 {video} 与 {other_video} 在 {side}/{other} 的时间区间重叠")
 
 
-def partition(frames, videos, digest, mode, limit=None, test_only=(), timelines=None, strategy="events", reuse=False):
+def partition(frames, videos, digest, mode, limit=None, test_only=(), timelines=None, strategy="events", reuse=False, *, endpoints=False):
     stratified = mode == "detection" and strategy in ("frames", "frames_legacy")
     legacy_strata = stratified and strategy == "frames_legacy"
     test_only = set(test_only)
@@ -383,7 +393,7 @@ def partition(frames, videos, digest, mode, limit=None, test_only=(), timelines=
         if legacy_strata:
             plan, assignment, holdouts = stratify_frames_legacy(plan, assignment, test_only)
         else:
-            plan, assignment, holdouts = stratify_frames(plan, assignment, test_only, reuse)
+            plan, assignment, holdouts = stratify_frames(plan, assignment, test_only, reuse, endpoints=endpoints)
     diagnostic = [s for s in ("valid", "test") if any("reused_from" in row for row in plan[s])]
     if diagnostic and limit is not None:
         raise ValueError("诊断复用需要完整训练清单，请取消短训样本上限")

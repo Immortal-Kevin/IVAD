@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from events import emit
-from skew_alarm import SkewAlarm, baseline
+from skew_alarm import ALARM_CLASSES, SkewAlarm, baseline
 from video import jpeg, stopped
 
 
@@ -65,7 +65,7 @@ def verify_stream(args):
     if scheme not in ("rtsp","rtsps","http","https","rtmp","rtmps"):
         raise ValueError("请输入 RTSP、RTMP 或 HTTP(S) 直接视频流地址")
     validate_size(args)
-    alarm=SkewAlarm(baseline(args)) if args.baseline is not None else None
+    alarm=SkewAlarm(baseline(args), args.alarm_angle, args.alarm_duration) if args.baseline is not None else None
     queue=Queue(maxsize=1)
     done=Event()
     cancel=Event()
@@ -109,8 +109,8 @@ def verify_stream(args):
         configure(Path(tmp))
         device(args)
         names,predict=predictor(args)
-        if alarm and "skew" not in names.values() and "拉偏/拉斜" not in names.values():
-            raise ValueError("报警需要 normal/skew 逐根复核模型")
+        if alarm and not ALARM_CLASSES.intersection(names.values()):
+            raise ValueError("报警需要刮板端点或 normal/skew 逐根复核模型")
         args.preview.mkdir(parents=True,exist_ok=True)
         emit("stage",value="正在连接视频流")
         thread=Thread(target=receive,daemon=True)

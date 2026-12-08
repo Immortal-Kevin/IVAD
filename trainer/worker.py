@@ -21,7 +21,11 @@ def options():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["field-video","train-reviewed-pose", "inspect", "plan", "train", "video", "probe-video", "evaluate", "angle-clip"])
     parser.add_argument("--skew-alarm", action="store_true")
+    parser.add_argument("--alarm-angle", type=float, default=5)
+    parser.add_argument("--alarm-duration", type=float, default=.25)
     parser.add_argument("--baseline",type=float)
+    parser.add_argument("--use-model-baseline", action="store_true")
+    parser.add_argument("--alarm-log", type=Path)
     parser.add_argument("--record-dir",type=Path)
     parser.add_argument("--review", type=Path)
     parser.add_argument("--ids", type=Path)
@@ -119,7 +123,8 @@ def train(args, plan_only=False):
         frames = [f for f in frames if instances.get(f.id)]
     videos, frames = select_videos(summary, frames, args.source_video)
     splits, split = write_plan(run, summary, frames, videos, mode, args.model, args.early_stop, args.limit,
-                               args.test_only_video, args.split_strategy, args.allow_diagnostic_reuse)
+                               args.test_only_video, args.split_strategy, args.allow_diagnostic_reuse,
+                               endpoints=pose_names == ("scraper",))
     if pose and not any(p for f in splits["train"] for _,_,p in instances[f.id]):
         raise ValueError("训练拆分中没有已确认的角度端点")
     if plan_only:
@@ -144,6 +149,14 @@ def train(args, plan_only=False):
         raise RuntimeError(f"No finite gradient and changed parameter observed on {args.device}")
     with checkpoint.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if args.model == "pose11":
+        from skew_alarm import baseline_sidecar, unique_baseline, video_catalog
+        sources = video_catalog(args.ids)
+        angle = unique_baseline(sources[key] for key in {frame.video for frame in splits["train"]})
+        if angle is not None:
+            baseline_sidecar(checkpoint).write_text(json.dumps({
+                "checkpoint_sha256": digest, "baseline_angle": angle,
+            }), encoding="utf-8")
     result = {"model": args.model, "device": args.device, "torch": torch.__version__,
               "checkpoint": str(checkpoint.relative_to(run)), "checkpoint_sha256": digest,
               "update": evidence.result, "ids": summary, "metrics": measured,

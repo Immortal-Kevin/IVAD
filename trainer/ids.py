@@ -231,11 +231,11 @@ def source_timelines(summary):
             if row["source_origin"]}
 
 
-def write_plan(run, summary, frames, videos, mode, model, early_stop, limit=None, test_only=(), strategy="events", reuse=False):
+def write_plan(run, summary, frames, videos, mode, model, early_stop, limit=None, test_only=(), strategy="events", reuse=False, *, endpoints=False):
     from events import emit
 
     splits, manifest = partition(frames, videos, summary["target_sha256"], mode, limit, test_only,
-                                 source_timelines(summary), strategy, reuse)
+                                 source_timelines(summary), strategy, reuse, endpoints=endpoints)
     status = ("正常片段校准阈值" if mode == "anomaly" else
               "同源视频留出验证" if manifest["validation"] else "无正例验证")
     if manifest["split_strategy"] == "frames":

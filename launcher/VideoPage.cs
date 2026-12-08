@@ -10,7 +10,10 @@ internal sealed partial class TrainerForm
 {
     private readonly Button evaluateVal = Views.Button("评估留出 Val");
     private readonly Button evaluateTest = Views.Button("评估留出 Test");
-    private readonly CheckBox skewAlarm = new CheckBox { Text="逐帧报警 · ≥5° 持续 0.25 秒", AutoSize=true };
+    private readonly CheckBox skewAlarm = new CheckBox { Text="逐帧报警", AutoSize=true };
+    private readonly NumericUpDown alarmAngle = Views.Number("报警角度偏差", .01m, 90, 3, .1m, 2);
+    private readonly NumericUpDown alarmDuration = Views.Number("超限持续时间", .01m, 3600, .30m, .01m, 2);
+    private readonly CheckBox useModelBaseline = new CheckBox { Text="沿用模型中的正常基线角", AutoSize=true };
     private readonly TextBox offlineBase = new TextBox { AccessibleName="正常基线角，留空自动匹配 IDS", Dock=DockStyle.Fill };
     private readonly ComboBox videoModel = Views.Choice("验证模型", ModelLabels[0], ModelLabels[1], ModelLabels[2], ModelLabels[3]);
     private readonly ComboBox videoDevice = Views.Choice("推理设备", DeviceLabels);
@@ -28,6 +31,8 @@ internal sealed partial class TrainerForm
     private readonly Label holdoutSources = Views.Single("");
     private readonly Label videoCounts = Views.Single("已验证 — 帧    ·    累计检测 — 个");
     private readonly Label videoTimestamp = Views.Single("检测时间戳   ·   —");
+    private readonly Label scraperStatus = Views.Single("");
+    private readonly Label latestAlarm = Views.Single("");
     private readonly PictureBox detectionView = Picture("实际检测画面");
     private readonly PictureBox sourceView = Picture("源视频播放");
     private readonly Timer previewTimer = new Timer { Interval = 50 };
@@ -52,8 +57,12 @@ internal sealed partial class TrainerForm
         Views.Field(left, "置信度阈值", confidence);
         Views.Field(left, "每秒验证帧数上限", sampleRate);
         Views.Row(left, skewAlarm, 32);
-        Views.Field(left, "正常基线角（°，可留空）", offlineBase);
+        Views.Field(left, "报警角度偏差（°）", alarmAngle);
+        Views.Field(left, "超限持续时间（秒）", alarmDuration);
+        Views.Row(left, useModelBaseline, 32);
+        Views.Field(left, "正常基线角（°）", offlineBase);
         skewAlarm.CheckedChanged += delegate { RefreshVideoWeights(); };
+        useModelBaseline.CheckedChanged += delegate { RefreshVideoWeights(); };
         Views.Row(left, Views.Actions(savePreset), 45);
         Views.Row(left, Views.Actions(videoStart, videoStop), 47);
         Views.Row(left, Views.Actions(evaluateVal, evaluateTest), 45);
@@ -115,7 +124,9 @@ internal sealed partial class TrainerForm
         Views.Row(original, Views.Text("源视频播放", 10, true), 28);
         Views.Row(original, sourceView, -1);
         Views.Row(right, Views.Columns(annotated, original, 74), -1);
+        Views.Row(right, scraperStatus, 32);
         Views.Row(right, videoTimestamp, 32);
+        Views.Row(right, latestAlarm, 32);
         previewTimer.Tick += delegate { ReadPreviews(); };
         return Views.PageColumns(Views.Card(left, true), Views.Card(right), 38);
     }
@@ -133,6 +144,9 @@ internal sealed partial class TrainerForm
         SetNumber(videoSize, Project.VideoSize, 384);
         SetNumber(confidence, Project.Confidence, .25m);
         SetNumber(sampleRate, Project.SampleRate, 5);
+        SetNumber(alarmAngle, Project.AlarmAngle, 3);
+        SetNumber(alarmDuration, Project.AlarmDuration, .30m);
+        useModelBaseline.Checked = Project.UseModelBaseline ?? true;
         weightSource.SelectedIndex = Project.LocalVideoWeights ? 1 : 0;
         videoFile = Project.Video;
         videoWeights = Project.VideoWeights;
@@ -147,6 +161,9 @@ internal sealed partial class TrainerForm
         Project.VideoSize = videoSize.Value;
         Project.Confidence = confidence.Value;
         Project.SampleRate = sampleRate.Value;
+        Project.AlarmAngle = alarmAngle.Value;
+        Project.AlarmDuration = alarmDuration.Value;
+        Project.UseModelBaseline = useModelBaseline.Checked;
         Project.Video = videoFile;
         Project.VideoWeights = videoWeights;
         Project.LocalVideoWeights = weightSource.SelectedIndex == 1;
@@ -161,8 +178,10 @@ internal sealed partial class TrainerForm
     {
         bool detection = Key(Models, videoModel) != "anomaly";
         skewAlarm.Enabled = Key(Models, videoModel) == "pose11";
-        offlineBase.Enabled = skewAlarm.Enabled && skewAlarm.Checked;
-        sampleRate.Enabled = !offlineBase.Enabled;
+        bool alarmEnabled = skewAlarm.Enabled && skewAlarm.Checked;
+        useModelBaseline.Enabled = alarmAngle.Enabled = alarmDuration.Enabled = alarmEnabled;
+        offlineBase.Enabled = alarmEnabled && !useModelBaseline.Checked;
+        sampleRate.Enabled = !alarmEnabled;
         evaluateVal.Enabled = evaluateTest.Enabled = Key(Models, videoModel) != "pose11";
         videoDevice.Enabled = videoSize.Enabled = confidence.Enabled = detection;
         videoWeightView.ShowPath(SelectedVideoWeights(),
@@ -193,13 +212,23 @@ internal sealed partial class TrainerForm
         {
             var extra = new List<string>(args);
             extra.Add("--skew-alarm");
-            if (offlineBase.Text.Trim().Length != 0)
+            extra.AddRange(new[] { "--alarm-angle", DecimalArg(alarmAngle.Value),
+                "--alarm-duration", DecimalArg(alarmDuration.Value) });
+            if (useModelBaseline.Checked)
+            {
+                extra.Add("--use-model-baseline");
+                if (File.Exists(Project.Ids)) extra.AddRange(new[] {"--ids",Project.Ids});
+            }
+            else if (offlineBase.Text.Trim().Length != 0)
             {
                 double deg;
                 if (!ReadBaseline(offlineBase.Text, out deg)) { SetStatus(videoStatus,"基线角须为 -90 至 90 度",Views.Error); return; }
                 extra.AddRange(new[] {"--baseline",deg.ToString(CultureInfo.InvariantCulture)});
             }
             else if (File.Exists(Project.Ids)) extra.AddRange(new[] {"--ids",Project.Ids});
+            extra.AddRange(new[] {"--alarm-log", Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IVAD Open Trainer", "alarm-logs", Path.GetFileName(previewFolder) + ".jsonl")});
             args=extra.ToArray();
         }
         sourceFps.Text = "源视频 FPS   —";
@@ -207,6 +236,8 @@ internal sealed partial class TrainerForm
         measuredFps.Text = "实际推理 FPS   —";
         videoCounts.Text = "已验证 — 帧    ·    累计检测 — 个";
         videoTimestamp.Text = "检测时间戳   ·   —";
+        scraperStatus.Text = latestAlarm.Text = "";
+        tooltips.SetToolTip(latestAlarm, null);
         string failure = null;
         string hardware = "";
         string project = ProjectName;
@@ -231,6 +262,14 @@ internal sealed partial class TrainerForm
                 {
                     ShowVideoMetrics(message);
                     if (kind == "video_result") completed = true;
+                }
+                else if (kind == "skew_alarm")
+                {
+                    latestAlarm.ForeColor = Views.Error;
+                    latestAlarm.Text = String.Format("最近报警 · 视频 {0:0.00} 秒 · {1:0.00}° · 持续 {2:0.00} 秒",
+                        Workspace.Number(message, "timestamp"), Workspace.Number(message, "angle"),
+                        Workspace.Number(message, "duration"));
+                    tooltips.SetToolTip(latestAlarm, Workspace.Value(message, "log"));
                 }
                 else if (kind == "error") failure = Workspace.Value(message, "value");
             }, (code, cancelled) => {
@@ -304,6 +343,16 @@ internal sealed partial class TrainerForm
 
     private void ShowVideoMetrics(Dictionary<string, object> metrics)
     {
+        var scraper = Workspace.Object(metrics, "scraper_status");
+        if (scraper != null)
+        {
+            bool abnormal = Workspace.Value(scraper, "abnormal") == "True";
+            scraperStatus.ForeColor = abnormal ? Views.Error : Views.Ink;
+            scraperStatus.Text = scraper.Count == 0 ? "刮板倾斜角度：—  ·  状态：正常（暂无有效端点）"
+                : String.Format("刮板倾斜角度：{0:0.00}°  ·  状态：{1}", Workspace.Number(scraper, "angle"), abnormal ? "异常" : "正常");
+            if (abnormal)
+                scraperStatus.Text += String.Format("  ·  异常持续时间：{0:0.00} 秒", Workspace.Number(scraper, "duration"));
+        }
         sourceFps.Text = String.Format("源视频 FPS   {0:0.0}", Workspace.Number(metrics, "source_fps"));
         targetFps.Text = String.Format("采样上限   {0:0.0}", Workspace.Number(metrics, "limit"));
         measuredFps.Text = String.IsNullOrEmpty(Workspace.Value(metrics, "actual_fps")) ? "实际推理 FPS   暂无" :

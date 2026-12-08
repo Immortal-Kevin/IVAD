@@ -1,6 +1,8 @@
 # IVAD Open Trainer v0.2
 
-IVAD Open Trainer trains object detectors from full IVAD Annotator IDS 1.0 packages on Windows 11 x64. Box detection supports YOLOv8n and RF-DETR Nano. For box and angle training, select YOLO11n-Pose, YOLOv8n-Pose, or RF-DETR Keypoint and supply the confirmed per-instance review JSON matching the IDS. These modes learn normal/skew labels and two line endpoints.
+IVAD Open Trainer trains object detectors from full IVAD Annotator IDS 1.0 packages on Windows 11 x64. Box detection supports YOLOv8n and RF-DETR Nano. For box and angle training, select YOLO11n-Pose, YOLOv8n-Pose, or RF-DETR Keypoint and supply the confirmed review JSON matching the IDS. Annotator's endpoint review format trains a single scraper class with two endpoints. Its frame-stratified split targets about 20% each for validation and test without reusing training frames. Legacy normal/skew reviews remain supported.
+
+In YOLO11n-Pose video validation, enable frame-by-frame alarms and set the angle deviation and duration limits. To reuse a normal reference angle, enable the model baseline option. The trainer prefers a matching checkpoint baseline file, then checks the linked IDS for a unique applicable camera baseline. Keep `*.pt.baseline.json` with its exported checkpoint when moving a model. The preview shows the live angle deviation and elapsed time above the limit. Confirmed alarms include the video timestamp, angle and duration in `%LOCALAPPDATA%\IVAD Open Trainer\alarm-logs`.
 
 ## Run
 

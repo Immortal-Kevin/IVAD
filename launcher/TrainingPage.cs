@@ -460,7 +460,11 @@ internal sealed partial class TrainerForm
             try
             {
                 if (!String.Equals(source, dialog.FileName, StringComparison.OrdinalIgnoreCase))
+                {
                     File.Copy(source, dialog.FileName, true);
+                    if (File.Exists(source + ".baseline.json"))
+                        File.Copy(source + ".baseline.json", dialog.FileName + ".baseline.json", true);
+                }
                 SetStatus(trainStatus, "已导出  ·  " + Path.GetFileName(dialog.FileName), Views.Good);
             }
             catch (Exception error) { SetStatus(trainStatus, "导出失败：" + error.Message, Views.Error); }
