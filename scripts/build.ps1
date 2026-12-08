@@ -25,6 +25,7 @@ $sources += (Join-Path $root 'src/Ids/StableIdsConverter.cs')
 $sources += (Join-Path $root 'src/Annotator/ViewportAndIdsUi.cs'),(Join-Path $root 'src/Annotator/IntegrationChecks.cs'),(Join-Path $root 'src/Annotator/IntegrationVersion.cs'),(Join-Path $root 'src/Annotator/BatchNormalChecks.cs')
 $angleSources=@((Join-Path $root 'src/Ids/Angles.cs'),(Join-Path $root 'src/Ids/AngleTransactions.cs'),(Join-Path $root 'src/Ids/VideoAngles.cs'),(Join-Path $root 'src/Ids/MonitorTraining.cs'))
 $sources += $angleSources,(Join-Path $root 'src/Annotator/AngleUi.cs'),(Join-Path $root 'src/Annotator/AngleUiChecks.cs'),(Join-Path $root 'src/Annotator/VideoAngleUi.cs')
+$sources += (Join-Path $root 'src/Annotator/AngleFrameReview.cs')
 $staging=Join-Path $root ('build/compile/'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 $stagedExe=Join-Path $staging $exeName

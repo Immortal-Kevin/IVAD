@@ -60,6 +60,7 @@ namespace Ivad.Annotator {
     exportMonitor=ActionButton("导出监测范围训练包",ExportMonitorTraining);
     exportMonitor.ToolTip="仅导出当前视频的训练副本，范围外像素统一填黑";
     actions.Children.Add(exportMonitor);
+    actions.Children.Add(ActionButton("逐帧复核与导出角度训练数据",ReviewAngleFrames));
     Label("本帧刮板角度线");
     monitorLines.MaxHeight=160;actions.Children.Add(monitorLines);
    });
