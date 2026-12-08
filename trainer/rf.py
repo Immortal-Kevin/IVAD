@@ -140,7 +140,7 @@ def train(args, dataset, output, classes, evidence, split):
                 raise ValueError("请选择 RF-DETR Keypoint Preview 关键点权重")
             del raw
     config_type = RFDETRKeypointPreviewConfig if pose else RFDETRNanoConfig
-    model_config = config_type(**({"num_keypoints_per_class":[2,2], "positional_encoding_size":args.size//12} if pose else {}), pretrain_weights=args.weights, resolution=args.size,
+    model_config = config_type(**({"num_keypoints_per_class":[2] * len(classes), "positional_encoding_size":args.size//12} if pose else {}), pretrain_weights=args.weights, resolution=args.size,
                                    num_classes=len(classes), device=args.device)
     config = (KeypointTrainConfig if pose else TrainConfig)(dataset_dir=dataset, output_dir=destination, epochs=args.epochs,
                          batch_size=args.batch, grad_accum_steps=1, num_workers=0, amp_dtype=None,

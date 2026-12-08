@@ -46,7 +46,7 @@ def stratify_frames_legacy(plan, assignment, test_only):
     for pair in images.values():
         (selected["test"] if pair[0].video in test_only else automatic).append(pair)
     positive = [pair for pair in automatic if pair[0].boxes]
-    normal = [pair for pair in automatic if pair[0].state == "normal"]
+    normal = [pair for pair in automatic if pair[0].state == "normal" and not pair[0].boxes]
     rng = Random(SEED)
     rng.shuffle(positive)
     rng.shuffle(normal)
@@ -96,7 +96,7 @@ def source_holdouts(pools, video, allow_reuse):
     quotas = {s: (n + 2) // 5 for s, n in targets.items()}
     combined = sorted((pair for rows in pools.values() for pair in rows), key=lambda p: p[0].id)
     positive = [p for p in combined if p[0].boxes]
-    normal = [p for p in combined if p[0].state == "normal"]
+    normal = [p for p in combined if p[0].state == "normal" and not p[0].boxes]
     rng = Random(f"{SEED}:{video}")
     rng.shuffle(positive)
     rng.shuffle(normal)

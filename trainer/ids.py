@@ -93,7 +93,7 @@ def annotation_box(data, frame):
     return x1, y1, x2, y2
 
 
-def inspect_package(path):
+def inspect_package(path, include_active=False):
     with ZipFile(path) as archive:
         doc, digest = read_manifest(archive)
         entities = {}
@@ -171,7 +171,9 @@ def inspect_package(path):
         key = UUID(entry["id"]).hex
         frame, data = all_frames[key], entry["data"]
         frame.events = tuple(sorted(event_ids[key]))
-        if data.get("queue_deleted") or reviews.get(key) != "confirmed":
+        if include_active and not data.get("queue_deleted"):
+            eligible.append(frame)
+        elif data.get("queue_deleted") or reviews.get(key) != "confirmed":
             excluded["unconfirmed or deleted"] += 1
         elif data["state"] == "normal":
             require(not frame.boxes, "Confirmed normal IDS frame contains targets")
@@ -291,7 +293,7 @@ def write_plan(run, summary, frames, videos, mode, model, early_stop, limit=None
     return splits, manifest
 
 
-def prepare(path, output, model, summary, splits, instances=None):
+def prepare(path, output, model, summary, splits, instances=None, pose_names=("normal", "skew")):
     import yaml
 
     output.mkdir(parents=True)
@@ -299,7 +301,7 @@ def prepare(path, output, model, summary, splits, instances=None):
     names = [category["name"] for category in cats]
     pose = instances is not None
     if pose:
-        names = ["normal","skew"]
+        names = list(pose_names)
     yolo = model in ("yolo","pose8","pose11")
     with ZipFile(path) as archive:
         _, digest = read_manifest(archive)

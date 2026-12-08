@@ -17,6 +17,43 @@ def overlap(a, b):
     return width * height / area
 
 
+def endpoint_instances(path, review_path, expected_digest):
+    review = json.loads(review_path.read_text(encoding="utf-8-sig"))
+    if review.get("format") != "scraper-endpoints-v1":
+        return None
+    if review["document_sha256"] != expected_digest:
+        raise ValueError("角度复核文件与 IDS 内容不匹配")
+    with ZipFile(path) as package:
+        raw = package.read("document.json")
+        if hashlib.sha256(raw).hexdigest() != expected_digest:
+            raise ValueError("IDS 在复核验证期间发生变化")
+        frames = {e["id"]: e["data"] for e in json.loads(raw)["entities"] if e["kind"] == "Frame"}
+    instances = {}
+    for record in review["frames"]:
+        frame_id = record["id"]
+        key = frame_id.replace("-", "").lower()
+        frame = frames.get(frame_id)
+        if key in instances or not frame or frame.get("queue_deleted"):
+            raise ValueError(f"无效或重复的复核帧 {frame_id}")
+        source = {line["id"]: line["points"] for line in frame.get("angle_lines_v1", [])}
+        lines = record["lines"]
+        if not source or sorted(source) != sorted(line["id"] for line in lines):
+            raise ValueError(f"逐帧复核的角度线与 IDS 不一致 {frame_id}")
+        items = []
+        for line in lines:
+            points = source[line["id"]]
+            x, y, right, bottom = line["rect"]
+            if (points != line["points"] or len(points) != 2 or
+                    not (0 <= x < right <= frame["width"] and 0 <= y < bottom <= frame["height"]) or
+                    not all(x <= px <= right and y <= py <= bottom for px, py in points)):
+                raise ValueError(f"无效的复核端点或定位框 {frame_id}")
+            items.append((0, (x, y, right, bottom), points))
+        instances[key] = items
+    if not instances:
+        raise ValueError("角度复核文件没有已确认的刮板端点")
+    return instances
+
+
 def reviewed_instances(args, run):
     review = json.loads(args.review.read_text(encoding="utf-8-sig"))
     instances = {}

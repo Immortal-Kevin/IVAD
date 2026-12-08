@@ -468,8 +468,13 @@ internal sealed partial class TrainerForm : Form
                     settings.Ids = path;
                     if (String.IsNullOrEmpty(settings.ReviewJson))
                     {
-                        var matches = Directory.GetFiles(Path.GetDirectoryName(path), "*逐根复核.json");
-                        if (matches.Length == 1) settings.ReviewJson = matches[0];
+                        var paired = Path.Combine(Path.GetDirectoryName(path), Path.GetFileNameWithoutExtension(path) + "-逐根复核.json");
+                        if (File.Exists(paired)) settings.ReviewJson = paired;
+                        else
+                        {
+                            var matches = Directory.GetFiles(Path.GetDirectoryName(path), "*逐根复核.json");
+                            if (matches.Length == 1) settings.ReviewJson = matches[0];
+                        }
                     }
                     if (project == ProjectName) reviewPath.ShowPath(settings.ReviewJson, "请选择与 IDS 对应的复核 JSON");
                 }

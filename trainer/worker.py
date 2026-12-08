@@ -97,19 +97,27 @@ def train(args, plan_only=False):
     run = args.output.resolve() / f"{args.model}-{args.device}-{uuid4().hex[:12]}"
     run.mkdir(parents=True)
     emit("stage", value="正在重新校验 IDS")
-    summary, frames = load_ids(args)
-    videos, frames = select_videos(summary, frames, args.source_video)
+    pose = args.model in ("pose8", "pose11", "rfpose")
+    if pose and (args.review is None or not args.review.is_file()):
+        raise ValueError("角度模式需要已确认的逐根复核 JSON")
+    summary, frames = load_ids(args, include_active=pose)
     emit("stage", value="正在准备训练数据")
     print(f"OUTPUT {run}", flush=True)
     mode = "anomaly" if args.model == "anomaly" else "detection"
-    pose = args.model in ("pose8", "pose11", "rfpose")
     instances = None
+    pose_names = ("normal", "skew")
     if pose:
-        from review_pose import reviewed_instances
-        if args.review is None or not args.review.is_file():
-            raise ValueError("角度模式需要已确认的逐根复核 JSON")
-        instances = reviewed_instances(args, run)
-        frames = [f for f in frames if instances[f.id]]
+        from review_pose import endpoint_instances, reviewed_instances
+        instances = endpoint_instances(args.ids, args.review, summary["target_sha256"])
+        if instances is None:
+            summary, frames = load_ids(args)
+            instances = reviewed_instances(args, run)
+        else:
+            pose_names = ("scraper",)
+            for frame in frames:
+                frame.boxes = [(label, *rect) for label, rect, _ in instances.get(frame.id, ())]
+        frames = [f for f in frames if instances.get(f.id)]
+    videos, frames = select_videos(summary, frames, args.source_video)
     splits, split = write_plan(run, summary, frames, videos, mode, args.model, args.early_stop, args.limit,
                                args.test_only_video, args.split_strategy, args.allow_diagnostic_reuse)
     if pose and not any(p for f in splits["train"] for _,_,p in instances[f.id]):
@@ -127,10 +135,11 @@ def train(args, plan_only=False):
           f"size: {args.size}; batch: {args.batch}; epochs: {args.epochs}", flush=True)
     from evidence import UpdateEvidence
 
-    dataset = prepare(args.ids, run / "dataset", args.model, summary, splits, instances)
+    dataset = prepare(args.ids, run / "dataset", args.model, summary, splits, instances, pose_names)
     adapter = importlib.import_module(("rf" if args.model=="rfpose" else "yolo") if pose else args.model)
     evidence = UpdateEvidence(args.device)
-    checkpoint, measured, completion = adapter.train(args, dataset, run, ([{"name":"normal"},{"name":"skew"}] if pose else summary["classes"]), evidence, split)
+    classes = [{"name": name} for name in pose_names] if pose else summary["classes"]
+    checkpoint, measured, completion = adapter.train(args, dataset, run, classes, evidence, split)
     if evidence.result is None:
         raise RuntimeError(f"No finite gradient and changed parameter observed on {args.device}")
     with checkpoint.open("rb") as stream:
@@ -167,12 +176,12 @@ def weights_path(path, model):
     return path.resolve()
 
 
-def load_ids(args):
+def load_ids(args, include_active=False):
     if args.ids is None or not args.ids.is_file():
         raise FileNotFoundError(f"IDS 文件不存在：{args.ids or '未选择文件'}")
     print("正在检查 IDS 清单、资产、图像和标注…", flush=True)
     try:
-        summary, frames = inspect_package(args.ids)
+        summary, frames = inspect_package(args.ids, include_active)
     except BadZipFile as error:
         raise ValueError(f"IDS ZIP 损坏或格式不正确：{error}") from error
     emit("ids", summary=summary)
